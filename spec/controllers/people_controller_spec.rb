@@ -157,6 +157,30 @@ describe PeopleController, type: :controller do
       expect(Person.count).to eq(person_count + 1)
     end
 
+    it "creates a person from the signup form, which sends password and password2" do
+      community = ordinary_community
+      community_host(community)
+      person_count = Person.count
+      username = generate_random_username
+
+      post :create, params: {
+        person: {
+          display_name: username,
+          password: "signuppassword",
+          password2: "signuppassword",
+          email: "#{username}@example.com",
+          given_name: "",
+          family_name: ""
+        },
+        community: "test"
+      }
+
+      expect(Person.count).to eq(person_count + 1)
+      person = Person.find_by(display_name: username, community_id: community.id)
+      expect(person).not_to be_nil
+      expect(person.valid_password?("signuppassword")).to eq true
+    end
+
     it "doesn't create a person for community if email is not allowed" do
 
       username = generate_random_username
@@ -301,6 +325,38 @@ describe PeopleController, type: :controller do
       community_host(community)
     end
 
+    it "does not change the password when the confirmation does not match" do
+      post :update, params: {
+        id: person.username,
+        person: { password: "newpassword", password2: "differentpassword" }
+      }
+
+      expect(person.reload.valid_password?("testi")).to eq true
+      expect(person.valid_password?("newpassword")).to eq false
+      expect(flash[:error]).to include("Password confirmation does not match the new password")
+    end
+
+    it "does not change the password when the confirmation is missing" do
+      post :update, params: {
+        id: person.username,
+        person: { password: "newpassword" }
+      }
+
+      expect(person.reload.valid_password?("testi")).to eq true
+      expect(person.valid_password?("newpassword")).to eq false
+      expect(flash[:error]).to include("Password confirmation does not match the new password")
+    end
+
+    it "changes the password when the confirmation matches" do
+      post :update, params: {
+        id: person.username,
+        person: { password: "newpassword", password2: "newpassword" }
+      }
+
+      expect(person.reload.valid_password?("newpassword")).to eq true
+      expect(flash[:error]).to be_nil
+    end
+
     it 'works' do
       expect(person.custom_field_values.count).to eq 5
       expect(person.custom_field_value_for(field1).display_value).to eq 'text1'
@@ -383,6 +439,20 @@ describe PeopleController, type: :controller do
       expect(person.family_name).to eq "Wise"
       expect(person.custom_field_values.count).to eq 5
       expect(person.custom_field_value_for(field2).display_value).to eq ''
+    end
+
+    it 'saves a profile change that does not touch the password' do
+      post :update, params: {
+        id: person.username,
+        person: { given_name: "Kim", family_name: "Wise" },
+        community: "test"
+      }
+
+      person.reload
+      expect(person.given_name).to eq "Kim"
+      expect(person.family_name).to eq "Wise"
+      expect(person.valid_password?("testi")).to eq true
+      expect(flash[:error]).to be_blank
     end
   end
 

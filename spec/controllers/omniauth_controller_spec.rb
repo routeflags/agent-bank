@@ -98,6 +98,23 @@ describe OmniauthController, type: :controller do
     end
   end
 
+  context 'when the person has a second factor' do
+    it 'does not sign in before the one-time code is given' do
+      person = FactoryBot.create(:person, member_of: community, google_oauth2_id: '999')
+      person.start_two_factor_setup!
+      person.confirm_two_factor!(ROTP::TOTP.new(person.two_factor_otp_secret).now)
+
+      oauth_mock('google_oauth2', {uid: '999'})
+      request.env['omniauth.auth'] = OmniAuth.config.mock_auth[:google_oauth2]
+
+      post :google_oauth2
+
+      expect(warden.authenticated?(:person)).to eq false
+      expect(response).to redirect_to login_two_factor_path
+      expect(session[TwoFactorLogin::PENDING_SESSION_KEY]).to include('person_id' => person.id)
+    end
+  end
+
   context 'Facebook' do
     let(:provider) { 'facebook' }
     let(:person_global_admin_with_provider_id) do

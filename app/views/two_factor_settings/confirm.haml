@@ -1,0 +1,16 @@
+- content_for :title_header do
+  %h1= t("layouts.no_tribe.settings")
+
+= render :partial => "layouts/left_hand_navigation", :locals => { :links => settings_links_for(person, @current_community) }
+
+#person_settings_form.left-navi-section.settings-section.account-settings
+  .account-settings-row
+    .ss-lock.account-settings-icon
+    .account-settings-text
+      %b= t(".title")
+      %p= t(".instructions")
+      %ul.two-factor-recovery-codes
+        - recovery_codes.each do |code|
+          %li= code.scan(/.{1,4}/).join("-")
+      %p= t(".warning")
+      = link_to t(".continue"), account_person_settings_path(person), :class => "send_button_account"

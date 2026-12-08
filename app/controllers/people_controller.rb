@@ -203,6 +203,7 @@ class PeopleController < Devise::RegistrationsController
 
     begin
       person_params = person_update_params(params, target_user)
+      set_account_password_confirmation(target_user, person_params)
 
       Maybe(person_params)[:location].each { |loc|
         person_params[:location] = loc.merge(location_type: :person)
@@ -233,11 +234,7 @@ class PeopleController < Devise::RegistrationsController
             flash[:notice] = t("layouts.notifications.email_confirmation_sent_to_new_address")
         end
       else
-        flash[:error] = if params[:referer_form] == 'settings'
-          target_user.errors.full_messages.join(', ')
-        else
-          t("layouts.notifications.#{target_user.errors.first}")
-                        end
+        flash[:error] = person_update_error_message(target_user, person_params)
       end
     rescue RestClient::RequestFailed => e
       flash[:error] = t("layouts.notifications.update_error")
@@ -444,6 +441,23 @@ class PeopleController < Devise::RegistrationsController
       permit_values += person_update_permit
     end
     params.require(:person).permit(permit_values)
+  end
+
+  def set_account_password_confirmation(target_user, person_params)
+    return unless person_params[:password].present?
+
+    # The account settings form submits password2 rather than Devise's
+    # password_confirmation field. Copy it onto the model so the existing
+    # confirmation validator enforces the match on the server as well.
+    target_user.password_confirmation = person_params[:password2].to_s
+  end
+
+  def person_update_error_message(target_user, person_params)
+    if params[:referer_form] == 'settings' || person_params[:password].present?
+      target_user.errors.full_messages.join(', ')
+    else
+      t("layouts.notifications.#{target_user.errors.first}")
+    end
   end
 
   def email_not_valid(params, error_redirect_path)

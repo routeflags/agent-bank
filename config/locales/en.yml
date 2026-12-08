@@ -966,6 +966,7 @@ en:
     your_email_address: Your email address
   errors:
     messages:
+      password_confirmation_mismatch: does not match the new password
       invalid_date: is not a valid date
       invalid_time: is not a valid time
       invalid_datetime: is not a valid datetime
@@ -2117,6 +2118,18 @@ en:
       or_sign_up_with_your_username: "...or with your email:"
       we_will_not_post_without_asking_you: We will never post to Facebook without
         asking you.
+    two_factor:
+      title: Two-step verification
+      instructions: Enter the 6-digit code from your authenticator app to finish
+        logging in.
+      account: "Enter the verification code for %{account}."
+      code_label: Verification code
+      verify: Verify
+      recovery_code_hint: If you cannot use your authenticator app, enter one of
+        your recovery codes instead.
+      start_over: Start over
+      invalid_code: That code is not valid. Please try again.
+      expired: Your login has expired. Please log in again.
     password_forgotten:
       email: Email
       password_recovery_instructions: Enter your email address to reset your password.
@@ -2172,6 +2185,15 @@ en:
       save: Save
       these_fields_are_shown_only_to_you: Username is shown in your profile unless
         you have given your name. Other information is only shown to you.
+      two_factor:
+        title: Two-step verification
+        enabled_description: Two-step verification is on. Logging in requires your
+          password and a code from your authenticator app.
+        disabled_description: Two-step verification is off. Add a second step to your
+          login with an authenticator app.
+        enable: Turn on two-step verification
+        disable: Turn off two-step verification
+        current_password: Current password
       email_already_confirmed: Your email address is already confirmed.
       email:
         address_title: Address
@@ -2684,6 +2706,9 @@ en:
       mexico_id_number: Federal taxpayer registration number (RFC)
       messages:
         social_insurance_number: must be valid Social Insurance Number (SIN)
+  passwords:
+    updated_with_two_factor: Your password was changed. Sign in with your new password
+      and the code from your authenticator app.
   payment_settings:
     title: Payout preferences
     bank_account: Bank account
@@ -2702,6 +2727,31 @@ en:
     invalid_bank_account_number: Please check that your bank account is entered correctly
       and matches your country.
     invalid_postal_code: Invalid postal code for %{country}
+  two_factor_settings:
+    show:
+      title: Turn on two-step verification
+      instructions: Two-step verification adds a second step to your login. You
+        will need an authenticator app, such as Google Authenticator or 1Password.
+      step_scan: Scan this QR code with your authenticator app.
+      step_confirm: Enter the 6-digit code the app shows to finish turning it on.
+      manual_entry: 'Can not scan the code? Enter this key manually:'
+      code_label: Verification code
+      enable: Turn on two-step verification
+      cancel: Cancel
+    confirm:
+      title: Two-step verification is on
+      instructions: Save these recovery codes in a safe place. Each code can be
+        used once to log in if you do not have access to your authenticator app.
+      warning: These codes are shown only once. They cannot be retrieved later.
+      continue: Back to account settings
+    messages:
+      setup_not_started: Two-step verification setup has not been started. Turn it
+        on from your account settings.
+      already_enabled: Two-step verification is already on.
+      invalid_code: That code is not valid. Please try again.
+      wrong_password: Your current password is not correct. Two-step verification
+        is still on.
+      disabled: Two-step verification is off.
   seo_sections:
     you_can_use_variables: 'You can use the following variables: %{vars}'
     placeholder:

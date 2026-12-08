@@ -1,4 +1,7 @@
 class OmniauthController < ApplicationController
+
+  include TwoFactorLogin
+
   def facebook
     create_omniauth
   end
@@ -45,6 +48,11 @@ class OmniauthController < ApplicationController
 
     if service.person
       service.update_person_provider_uid
+
+      # The provider login is only the first factor for persons who have a
+      # second one; they finish the login with a code like everybody else.
+      return start_two_factor_login(service.person) if service.person.two_factor_enabled?
+
       flash[:notice] = t("devise.omniauth_callbacks.success", kind: service.provider_name)
       sign_in_and_redirect service.person, :event => :authentication
     elsif service.no_ominauth_email?

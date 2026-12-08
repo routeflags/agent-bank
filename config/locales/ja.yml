@@ -787,6 +787,7 @@ ja:
     your_email_address: あなたのメールアドレス
   errors:
     messages:
+      password_confirmation_mismatch: が新しいパスワードと一致しません
       invalid_date: は、有効な日付ではありません
       invalid_time: は、有効な時間ではありません
       invalid_datetime: は、有効な日時ではありません
@@ -1749,6 +1750,16 @@ ja:
       log_in_with_your_provider_account: "%{provider} でログインする"
       or_sign_up_with_your_username: または、ユーザー名 or メールアドレスで：
       we_will_not_post_without_asking_you: あなたに断りなくFacebookに出品することは、決してありません。
+    two_factor:
+      title: 二段階認証
+      instructions: 認証アプリに表示されている6桁のコードを入力して、ログインを完了してください。
+      account: "アカウント「%{account}」の確認コードを入力してください"
+      code_label: 認証コード
+      verify: 認証する
+      recovery_code_hint: 認証アプリが使えない場合は、リカバリーコードを入力してください。
+      start_over: 最初からやり直す
+      invalid_code: コードが正しくありません。もう一度お試しください。
+      expired: ログインの有効期限が切れました。もう一度ログインしてください。
     password_forgotten:
       email: メールアドレス
       password_recovery_instructions: メールアドレスを入力して、パスワード再設定を行います。
@@ -1771,7 +1782,7 @@ ja:
   settings:
     account:
       change: 変更
-      confirm_new_password: パスワードを承認する
+      confirm_new_password: 新しいパスワード（確認用）
       delete_account: アカウントを削除する
       delete_account_button: アカウントを永久に抹消する
       delete_account_confirmation_popup: あたたのご登録を完全に抹消されたいとのことですが、お間違いございませんか。このお手続きの後で、もう一度元の状態に戻すことが出来なくなります。
@@ -1785,6 +1796,13 @@ ja:
       new_password: 新しいパスワード
       save: 保存
       these_fields_are_shown_only_to_you: ユーザ名はあなたの名前を公開している場合を除き、プロフィールに表示されます。他の情報はあなただけに表示されています。
+      two_factor:
+        title: 二段階認証
+        enabled_description: 二段階認証は有効です。ログインにはパスワードと認証アプリのコードが必要です。
+        disabled_description: 二段階認証は無効です。認証アプリを使ってログインに二段階目の確認を追加できます。
+        enable: 二段階認証を有効にする
+        disable: 二段階認証を無効にする
+        current_password: 現在のパスワード
       email_already_confirmed: あなたのメールアドレスは既に認証済みです。
       email:
         address_title: メールアドレス
@@ -2246,6 +2264,8 @@ ja:
       mexico_id_number: 連邦納税者登録番号（RFC）
       messages:
         social_insurance_number: 有効な社会保険番号（SIN）である必要があります
+  passwords:
+    updated_with_two_factor: パスワードを変更しました。新しいパスワードと認証アプリのコードでログインしてください。
   payment_settings:
     title: お受け取り方法
     bank_account: 銀行口座
@@ -2259,6 +2279,27 @@ ja:
       Connectを有効にする必要があることをチームに連絡してください。
     invalid_bank_account_number: あなたの銀行アカウントが正しく入力されているか、国がマッチしているかチェックしてください。
     invalid_postal_code: '無効な郵便番号です %{country} '
+  two_factor_settings:
+    show:
+      title: 二段階認証を有効にする
+      instructions: 二段階認証を有効にすると、ログインに二段階目の確認が追加されます。Google Authenticator や 1Password などの認証アプリが必要です。
+      step_scan: このQRコードを認証アプリで読み取ってください。
+      step_confirm: 認証アプリに表示されている6桁のコードを入力すると、設定が完了します。
+      manual_entry: QRコードを読み取れない場合は、このキーを手入力してください：
+      code_label: 認証コード
+      enable: 二段階認証を有効にする
+      cancel: キャンセル
+    confirm:
+      title: 二段階認証が有効になりました
+      instructions: リカバリーコードを安全な場所に保存してください。認証アプリが使えないとき、各コードを1回だけログインに使えます。
+      warning: このコードは一度しか表示されません。後から確認することはできません。
+      continue: アカウント設定に戻る
+    messages:
+      setup_not_started: 二段階認証の設定が開始されていません。アカウント設定から有効にしてください。
+      already_enabled: 二段階認証はすでに有効です。
+      invalid_code: コードが正しくありません。もう一度お試しください。
+      wrong_password: 現在のパスワードが正しくありません。二段階認証は有効のままです。
+      disabled: 二段階認証を無効にしました。
   seo_sections:
     you_can_use_variables: 'You can use the following variables: %{vars}'
     placeholder:
@@ -2276,6 +2317,10 @@ ja:
     category_description: "%{category} on %{marketplace}"
     profile_title: Profile of %{user} - %{marketplace}
     profile_description: Learn more about %{user} on %{marketplace}
+  activerecord:
+    attributes:
+      person:
+        password_confirmation: 確認用パスワード
   activemodel:
     attributes:
       landing_page_version/section/base:

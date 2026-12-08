@@ -1,0 +1,17 @@
+- content_for :title_header do
+  %h1= t(".title")
+
+.login-form.centered-section-narrow
+  %p= t(".instructions")
+  %p.two-factor-account= t(".account", account: @pending_person.username)
+
+  = form_tag verify_login_two_factor_path do
+    %label{:for => "otp_attempt"}
+      = t(".code_label") + ":"
+    = text_field_tag "otp_attempt", nil, :class => :text_field, :id => "otp_attempt",
+      :autofocus => true, :autocomplete => "one-time-code", :inputmode => "numeric"
+    = button_tag t(".verify"), :class => "send_button", :id => :verify_two_factor_button
+
+  .links
+    %p= t(".recovery_code_hint")
+    = link_to t(".start_over"), login_path, :class => "green_part_link"

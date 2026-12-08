@@ -1,6 +1,6 @@
 require 'spec_helper'
 
-describe Devise::PasswordsController, type: :controller do
+describe PasswordsController, type: :controller do
   let(:community) { FactoryBot.create(:community) }
 
   before(:each) do

@@ -154,6 +154,8 @@ Rails.application.routes.draw do
     # `(/:locale)/:person_id/settings/mcp` が先に定義されていると person_id を
     # "settings" として拾ってしまうため、それより前に置く。
     get "/settings/mcp" => "settings#mcp_shortcut", :as => :mcp_settings_shortcut
+    get "/login/two_factor" => "sessions#two_factor", :as => :login_two_factor
+    post "/login/two_factor" => "sessions#verify_two_factor", :as => :verify_login_two_factor
     get "/listing_bubble/:id" => "listings#listing_bubble", :as => :listing_bubble
     get "/listing_bubble_multiple/:ids" => "listings#listing_bubble_multiple", :as => :listing_bubble_multiple
     get '/:person_id/settings/payments' => 'payment_settings#index', :as => :person_payment_settings
@@ -162,6 +164,13 @@ Rails.application.routes.draw do
     get '/:person_id/settings/redirect_to_stripe' => 'payment_settings#redirect_to_stripe', :as => :person_payment_settings_redirect_to_stripe
     get '/:person_id/settings/stripe_callback' => 'payment_settings#stripe_callback', :as => :person_payment_settings_stripe_callback
     get '/:person_id/settings/payments/paypal_account' => 'paypal_accounts#index', :as => :paypal_account_settings_payment
+
+    get  '/:person_id/settings/two_factor'         => 'two_factor_settings#show',    :as => :person_two_factor_settings
+    post '/:person_id/settings/two_factor'         => 'two_factor_settings#create',  :as => :create_person_two_factor_settings
+    post '/:person_id/settings/two_factor/confirm' => 'two_factor_settings#confirm', :as => :confirm_person_two_factor_settings
+    # POST instead of DELETE: the disable form has to work without a JS method
+    # override.
+    post '/:person_id/settings/two_factor/disable' => 'two_factor_settings#destroy', :as => :disable_person_two_factor_settings
 
     # community membership related actions
 
@@ -628,7 +637,7 @@ Rails.application.routes.draw do
       get :message_arrived
     end
 
-    devise_for :people, skip: :omniauth_callbacks, controllers: { confirmations: "confirmations", registrations: "people", omniauth_callbacks: "omniauth" }, path_names: { sign_in: 'login' }
+    devise_for :people, skip: :omniauth_callbacks, controllers: { sessions: "sessions", passwords: "passwords", confirmations: "confirmations", registrations: "people", omniauth_callbacks: "omniauth" }, path_names: { sign_in: 'login' }
     devise_scope :person do
       # these matches need to be before the general resources to have more priority
       get "/people/confirmation" => "confirmations#show", :as => :confirmation
@@ -727,15 +736,18 @@ Rails.application.routes.draw do
         end
         resources :followers
         resources :followed_people
-      end # people
+        # people
+      end
 
-    end # devise scope person
+      # devise scope person
+    end
 
     get "/:person_id/messages/:conversation_type/:id" => "conversations#show", :as => :single_conversation
 
     get '/:person_id/settings/profile', to: redirect("/%{person_id}/settings") #needed to keep old links working
 
-  end # scope locale
+    # scope locale
+  end
 
   id_to_username = proc do |params, req|
     username = Person.find(params[:person_id]).try(:username)

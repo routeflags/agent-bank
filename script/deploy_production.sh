@@ -31,6 +31,7 @@ rsync -az --delete \
   --exclude '.git' \
   --exclude '.delta' \
   --exclude '.env' \
+  --exclude 'config/database.yml' \
   --exclude 'node_modules' \
   --exclude 'client/node_modules' \
   --exclude 'vendor/bundle' \

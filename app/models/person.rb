@@ -44,6 +44,11 @@
 #  cloned_from                        :string(22)
 #  google_oauth2_id                   :string(255)
 #  linkedin_id                        :string(255)
+#  otp_secret                         :string(255)
+#  otp_required_for_login             :boolean          default(FALSE), not null
+#  otp_setup_in_progress              :boolean          default(FALSE), not null
+#  otp_recovery_code_digests          :text(65535)
+#  otp_consumed_timestep              :integer
 #
 # Indexes
 #
@@ -75,6 +80,7 @@ class Person < ApplicationRecord
   include DeletePerson
   include ToView
   include OtpAuthenticatable
+  include TwoFactorAuthentication
 
   self.primary_key = "id"
 
@@ -247,6 +253,20 @@ class Person < ApplicationRecord
                        uniqueness: {scope: :community_id},
                        length: {within: 3..20},
                        format: {with: /\A[A-Z0-9_]*\z/i, message: :username_is_invalid}
+
+  # Devise's :validatable module is not enabled: it would validate `email`, which
+  # lives in the separate emails table here and is not the login key. The password
+  # confirmation is therefore checked here, and only when a form actually
+  # submitted one. The password reset form does; signup and the account settings
+  # form send `password2` and never set `password_confirmation`, and an update
+  # that does not touch the password has nothing to confirm.
+  validates_confirmation_of :password,
+                            if: :password_confirmation_submitted?,
+                            message: :password_confirmation_mismatch
+
+  def password_confirmation_submitted?
+    password.present? && !password_confirmation.nil?
+  end
 
   has_attached_file :image,
                     styles: {

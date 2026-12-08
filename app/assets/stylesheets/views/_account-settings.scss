@@ -156,6 +156,27 @@
     padding: 0 lines(0.5) lines(0.25) lines(0.5);
   }
 
+  .two-factor-qr-code {
+    padding: 0 0 lines(1) lines(0.5);
+
+    // The QR code is an inline SVG without width and height attributes, which
+    // would otherwise be rendered as wide as the settings column.
+    svg {
+      display: block;
+      width: em(180);
+      height: em(180);
+    }
+  }
+
+  .two-factor-secret code {
+    word-break: break-all;
+  }
+
+  .two-factor-recovery-codes {
+    font-family: monospace;
+    padding: 0 0 lines(0.5) lines(1);
+  }
+
   p.global-settings {
     padding: 0 0 lines(0.25) 0;
   }

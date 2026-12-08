@@ -340,6 +340,41 @@ describe Person, type: :model do
     end
   end
 
+  describe "password confirmation" do
+    let(:person) { FactoryBot.create(:person, password: "testi") }
+
+    it "is not required when a person is created with a password only, as signup does" do
+      new_person = FactoryBot.create(:person, password: "newpassword")
+
+      expect(new_person.valid_password?("newpassword")).to eq true
+    end
+
+    it "is not required when an update does not touch the password" do
+      expect(person.update(given_name: "Changed")).to eq true
+      expect(person.reload.valid_password?("testi")).to eq true
+    end
+
+    it "is not required when a password is set without a confirmation" do
+      expect(person.update(password: "newpassword")).to eq true
+      expect(person.reload.valid_password?("newpassword")).to eq true
+    end
+
+    it "rejects a password that does not match the submitted confirmation" do
+      I18n.with_locale(:ja) do
+        expect(person.update(password: "newpassword", password_confirmation: "otherpassword")).to eq false
+        expect(person.errors.full_messages).to include("確認用パスワードが新しいパスワードと一致しません")
+      end
+
+      expect(person.errors[:password_confirmation]).to be_present
+      expect(person.reload.valid_password?("testi")).to eq true
+    end
+
+    it "accepts a password that matches the submitted confirmation" do
+      expect(person.update(password: "newpassword", password_confirmation: "newpassword")).to eq true
+      expect(person.reload.valid_password?("newpassword")).to eq true
+    end
+  end
+
   describe 'username generation' do
     let(:community) { FactoryBot.create(:community) }
     it 'works' do

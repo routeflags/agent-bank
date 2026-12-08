@@ -1500,6 +1500,10 @@ CREATE TABLE `people` (
   `google_oauth2_id` varchar(255) DEFAULT NULL,
   `linkedin_id` varchar(255) DEFAULT NULL,
   `otp_secret` varchar(255) DEFAULT NULL,
+  `otp_required_for_login` tinyint(1) NOT NULL DEFAULT '0',
+  `otp_setup_in_progress` tinyint(1) NOT NULL DEFAULT '0',
+  `otp_recovery_code_digests` text,
+  `otp_consumed_timestep` int DEFAULT NULL,
   UNIQUE KEY `index_people_on_username_and_community_id` (`username`,`community_id`) USING BTREE,
   UNIQUE KEY `index_people_on_uuid` (`uuid`),
   UNIQUE KEY `index_people_on_email` (`email`) USING BTREE,
@@ -1865,6 +1869,7 @@ CREATE TABLE `wallets` (
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
 INSERT INTO `schema_migrations` (version) VALUES
+('20261208225735'),
 ('20261108180000'),
 ('20261108170100'),
 ('20261108170000'),

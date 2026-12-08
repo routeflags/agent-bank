@@ -105,6 +105,22 @@
         = form.password_field :password2, :class => :text_field_account, :maxlength => "255", :placeholder => t(".confirm_new_password")
         = form.button t(".save"), :class => "send_button_account", :id => "password_submit"
 
+  -# Two-factor authentication
+  .account-settings-row
+    .ss-lock.account-settings-icon
+    .account-settings-text#account_two_factor_content
+      %b
+        = t(".two_factor.title")
+      - if target_user.two_factor_enabled?
+        %p= t(".two_factor.enabled_description")
+        = form_tag disable_person_two_factor_settings_path(target_user) do
+          = password_field_tag "current_password", nil, :class => :text_field_account, :maxlength => "255", :placeholder => t(".two_factor.current_password"), :autocomplete => "current-password"
+          = button_tag t(".two_factor.disable"), :class => "send_button_account", :id => "disable_two_factor_button"
+      - else
+        %p= t(".two_factor.disabled_description")
+        = form_tag create_person_two_factor_settings_path(target_user) do
+          = button_tag t(".two_factor.enable"), :class => "send_button_account", :id => "enable_two_factor_button"
+
   -# Account removal
   .account-settings-row
     .ss-deleteuser.account-settings-icon
