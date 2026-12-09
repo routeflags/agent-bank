@@ -83,6 +83,18 @@ RSpec.describe "StripeWebhooks", type: :request do
     end
   end
 
+  describe "複数の署名シークレット" do
+    it "カンマ区切りのいずれかで検証できれば受理する（送信先ごとにシークレットが異なるため）" do
+      allow(ENV).to receive(:[]).with("STRIPE_WEBHOOK_SECRET")
+        .and_return("whsec_from_another_destination,#{secret}")
+      payload = event_payload(id: "evt_multi_1", type: "account.updated", object: { id: "acct_1" })
+
+      signed_post(payload)
+
+      expect(response).to have_http_status(:ok)
+    end
+  end
+
   describe "account.updated" do
     it "出品者アカウントの状態を保存する" do
       account = StripeAccount.create!(person_id: "seller_id", community_id: 1, stripe_seller_id: "acct_seller_1")
