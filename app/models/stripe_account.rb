@@ -11,6 +11,12 @@
 #  created_at         :datetime         not null
 #  updated_at         :datetime         not null
 #  api_version        :string(255)
+#  charges_enabled    :boolean
+#  payouts_enabled    :boolean
+#  details_submitted  :boolean
+#  requirements_currently_due :text
+#  requirements_disabled_reason :string(255)
+#  connect_updated_at :datetime
 #
 # Indexes
 #

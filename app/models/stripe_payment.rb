@@ -24,6 +24,11 @@
 #  stripe_payment_intent_id            :string(255)
 #  stripe_payment_intent_status        :string(255)
 #  stripe_payment_intent_client_secret :string(255)
+#  dispute_status                      :string(255)
+#  disputed_at                         :datetime
+#  dispute_amount_cents                :integer
+#  dispute_reason                      :string(255)
+#  refunded_at                         :datetime
 #
 
 class StripePayment < ApplicationRecord
@@ -39,6 +44,8 @@ class StripePayment < ApplicationRecord
   monetize :buyer_commission_cents, with_model_currency: :currency
 
   STATUSES = %w(pending paid canceled transfered)
+  # チャージバックがこの決着なら送金してよい（won = 勝訴、warning_closed = 警告で終了）
+  RESOLVED_DISPUTE_STATUSES = %w[won warning_closed].freeze
   PAYMENT_INTENT_SUCCESS = 'success'.freeze
   PAYMENT_INTENT_REQUIRES_ACTION = 'requires_action'.freeze
   PAYMENT_INTENT_REQUIRES_CAPTURE = 'requires_capture'.freeze

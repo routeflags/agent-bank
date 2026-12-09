@@ -39,6 +39,9 @@ Rails.application.routes.draw do
   # Some non-RESTful mappings
   post '/webhooks/paypal_ipn' => 'paypal_ipn#ipn_hook', as: :paypal_ipn_hook
   post '/webhooks/freemius' => 'freemius_webhooks#receive', as: :freemius_webhook
+  # Stripe Connect の Webhook（チャージバック・返金・アカウント状態）。
+  # 署名検証は StripeWebhooksController で行う。Issue #171。
+  post '/webhooks/stripe' => 'stripe_webhooks#create', as: :stripe_webhook
   # Freemius hosted checkout success redirect (Dashboard Plans → Customization).
   # Global per-plan URL; signature (`PRODUCT_SECRET_KEY` HMAC) is verified
   # in FreemiusReturnController#success. See Issue #43 completion.

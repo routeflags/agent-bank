@@ -36,6 +36,11 @@ module StripeService::Store::StripePayment
     [:stripe_transfer_id, :string],
     [:transfered_at, :time],
     [:available_on, :time],
+    [:dispute_status, :string],
+    [:disputed_at, :time],
+    [:dispute_amount_cents, :fixnum],
+    [:dispute_reason, :string],
+    [:refunded_at, :time],
     [:stripe_payment_intent_id, :string],
     [:stripe_payment_intent_status, :string],
     [:stripe_payment_intent_client_secret, :string]

@@ -492,6 +492,10 @@ default: &default_settings
   # Debian CA bundle required for Paypal
   ssl_ca_certificates_file: '/etc/ssl/certs/ca-certificates.crt'
 
+  # Stripe Webhook（POST /webhooks/stripe）の署名検証に使う。
+  # 通常は環境変数 STRIPE_WEBHOOK_SECRET で設定する。
+  stripe_webhook_secret:
+
   # reCAPTCHA
   recaptcha_secret_key:
   # Set to 'log', 'enforce' or 'disabled'

@@ -1593,6 +1593,12 @@ CREATE TABLE `stripe_accounts` (
   `created_at` datetime NOT NULL,
   `updated_at` datetime NOT NULL,
   `api_version` varchar(255) DEFAULT NULL,
+  `charges_enabled` tinyint(1) DEFAULT NULL,
+  `payouts_enabled` tinyint(1) DEFAULT NULL,
+  `details_submitted` tinyint(1) DEFAULT NULL,
+  `requirements_currently_due` text DEFAULT NULL,
+  `requirements_disabled_reason` varchar(255) DEFAULT NULL,
+  `connect_updated_at` datetime(6) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `index_stripe_accounts_on_community_id` (`community_id`),
   KEY `index_stripe_accounts_on_person_id` (`person_id`),
@@ -1625,8 +1631,31 @@ CREATE TABLE `stripe_payments` (
   `stripe_payment_intent_id` varchar(255) DEFAULT NULL,
   `stripe_payment_intent_status` varchar(255) DEFAULT NULL,
   `stripe_payment_intent_client_secret` varchar(255) DEFAULT NULL,
+  `dispute_status` varchar(255) DEFAULT NULL,
+  `disputed_at` datetime(6) DEFAULT NULL,
+  `dispute_amount_cents` int(11) DEFAULT NULL,
+  `dispute_reason` varchar(255) DEFAULT NULL,
+  `refunded_at` datetime(6) DEFAULT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB AUTO_INCREMENT=4 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_uca1400_ai_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `stripe_webhook_events`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `stripe_webhook_events` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `event_id` varchar(255) NOT NULL,
+  `event_type` varchar(255) NOT NULL,
+  `status` varchar(255) NOT NULL DEFAULT 'pending',
+  `attempts` int(11) NOT NULL DEFAULT 0,
+  `error_message` varchar(255) DEFAULT NULL,
+  `processed_at` datetime(6) DEFAULT NULL,
+  `created_at` datetime(6) NOT NULL,
+  `updated_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `index_stripe_webhook_events_on_event_id` (`event_id`),
+  KEY `index_stripe_webhook_events_on_event_type_and_created_at` (`event_type`,`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `testimonial_likes`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -1869,6 +1898,9 @@ CREATE TABLE `wallets` (
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
 INSERT INTO `schema_migrations` (version) VALUES
+('20261210030200'),
+('20261210030100'),
+('20261210030000'),
 ('20261208225735'),
 ('20261108180000'),
 ('20261108170100'),

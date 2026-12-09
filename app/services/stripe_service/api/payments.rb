@@ -1,5 +1,8 @@
 module StripeService::API
   class Payments
+    # チャージバック対応中・返金済みの取引で送金を止めたときに投げる。
+    class PayoutBlocked < StandardError; end
+
     class << self
       PaymentStore = StripeService::Store::StripePayment
 
@@ -66,10 +69,28 @@ module StripeService::API
         }
       end
 
+      # 送金してよいかを判定し、中止すべき場合は理由を返す。
+      #
+      # チャージバック対応中や返金済みの取引で送金すると、あとでプラットフォームが
+      # 損失を被る。決着（won / warning_closed）していれば送金する。
+      def payout_blocked_reason(payment)
+        return "支払い記録がないため送金を中止しました" if payment.nil?
+        return "返金済みのため送金を中止しました" if payment[:refunded_at].present?
+
+        status = payment[:dispute_status]
+        return nil if status.blank?
+        return nil if StripePayment::RESOLVED_DISPUTE_STATUSES.include?(status)
+
+        "チャージバック対応中（#{status}）のため送金を中止しました"
+      end
+
       def payout(tx)
+        payment = PaymentStore.get(tx.community_id, tx.id)
+        blocked_reason = payout_blocked_reason(payment)
+        raise PayoutBlocked, blocked_reason if blocked_reason
+
         wrap_in_report(tx: tx, start: :create_payout_start, success: :create_payout_success, failed: :create_payout_failed) do
           seller_account = accounts_api.get(community_id: tx.community_id, person_id: tx.listing_author_id).data
-          payment = PaymentStore.get(tx.community_id, tx.id)
 
           seller_gets = payment[:subtotal] - payment[:commission]
 
