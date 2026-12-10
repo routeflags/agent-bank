@@ -2588,8 +2588,9 @@ en:
       does not store your credit/debit card information.
     missing_payment: Your listings can't be bought or booked. %{settings_link} to
       enable transactions.
-    stripe_bank_connected: Bank account details configured successfully!
-    stripe_can_accept: You are now all set to receive money to your bank account
+    stripe_bank_connected: Payout settings configured successfully!
+    stripe_can_accept: You are now all set to receive payments
+    express_dashboard: Open Stripe dashboard
     stripe_credit_card: Credit card
     paypal: PayPal
     paypal_connected: PayPal account connected successfully!
@@ -2599,12 +2600,12 @@ en:
       fee.
     stripe_account_restricted: Online payments to your account are restricted or will
       be restricted soon!
-    stripe_account_restricted_info: You should edit your bank account details to provide
-      more information to the payment provider.
+    stripe_account_restricted_info: You should update your information on Stripe to
+      complete verification.
     stripe_account_restricted_soon: Online payments to your account will be restricted
       soon.
-    stripe_account_restricted_soon_info: You should edit your bank account details
-      to provide more information to the payment provider.
+    stripe_account_restricted_soon_info: You should update your information on Stripe
+      to complete verification.
     stripe_account_pending_verification: Account details saved successfully. Waiting
       for account verification from the payment provider.
     stripe_account_pending_verification_info: Check back later to make sure that everything
@@ -2657,6 +2658,7 @@ en:
       individual: I am an individual
       company: I represent a company
       account_type: Account type
+      onboarding_redirect_info: Saving your details takes you to Stripe, where you complete identity verification and enter your payout account.
     form_bank:
       bank_account_number: Bank account number
       bank_routing_number: Routing number

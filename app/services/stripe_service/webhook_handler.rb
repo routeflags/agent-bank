@@ -63,18 +63,7 @@ module StripeService
 
       # 出品者アカウントの本人確認進捗を保存する。
       def handle_account_updated(account)
-        record = StripeAccount.find_by(stripe_seller_id: account.id)
-        return if record.nil?
-
-        requirements = account.requirements
-        record.update!(
-          charges_enabled: account.charges_enabled,
-          payouts_enabled: account.payouts_enabled,
-          details_submitted: account.details_submitted,
-          requirements_currently_due: requirements&.currently_due.to_a.to_json,
-          requirements_disabled_reason: requirements&.disabled_reason,
-          connect_updated_at: Time.current
-        )
+        StripeService::Store::StripeAccount.update_connect_status(stripe_seller_id: account.id, account: account)
       end
 
       # チャージバックの発生・決着を支払いに記録する。

@@ -61,9 +61,9 @@ class IntAPI::MarketplacesController < ApplicationController
     url = URLUtils.append_query_param(url, "auth", auth_token[:token])
 
     # Enable specific features for all new trials
-    FeatureFlagService::API::API.features.enable(community_id: marketplace.id, person_id: user[:id], features: [:topbar_v1])
     FeatureFlagService::API::API.features.enable(community_id: marketplace.id, features: [:topbar_v1])
-    FeatureFlagService::API::API.features.enable(community_id: marketplace.id, features: [:stripe_connect_onboarding])
+    FeatureFlagService::API::API.features.enable(community_id: marketplace.id, features: [:topbar_v1])
+
 
     # TODO handle error cases with proper response
 

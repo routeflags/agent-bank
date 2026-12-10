@@ -340,19 +340,6 @@ ja:
       need_to_change_secret_key: Stripe Secret Keyを変更するには、<a href='#' show-intercom=true
         >Sharetribeチームに連絡する</a>。
       not_allowed: 残念ながら、Stripeの統合は<a href="%{url}">あなたのマーケットプレイスの国</a>では利用できません。
-      start_using_onboarding: Stripe Connect Onboardingの使用を開始する
-      onboarding_describe: Stripe Connect Onboardingは、売り手が支払い詳細を追加するのを容易にします。<a href="%{url}"
-        class="external-link" target="_blank">詳細を見る</a>。
-      enable_stripe_connect_onboarding: Stripe Connect Onboardingを有効にする
-      enable_stripe_connect_onboarding_link: "%{url}."
-      btn_start_using_stripe_connect_onboarding: Stripe Connect Onboardingの使用を開始する
-      enable_stripe_connect_onboarding_info: Stripe Connect Onboardingは、売り手が支払い詳細を追加および編集するのを容易にします：<a
-        href="%{url}" class="external-link" target="_blank">詳細を見て、どのように見えるか確認する</a>。
-      enable_stripe_connect_onboarding_info2: 一度有効にすると、Stripe Connect Onboardingを無効にして通常の支払い詳細フォームに戻ることはできません。
-      enable_stripe_connect_onboarding_info3: 進むには、まず<a href="%{url}" class="external-link"
-        target="_blank">StripeダッシュボードでStripe Connect Onboardingを設定する</a>必要があります。その後、ここで確認してください。
-      i_have_configured_stripe_connect_onboarding: 私はStripeダッシュボードでStripe Connect
-        Onboardingを設定しました
     transaction_size:
       info_header: 最低リスティング価格
       info_text: マーケットプレイスで支払いシステムが有効になっている場合、最低リスティング価格を定義する必要があります：マーケットプレイスでのリスティングが持つことができる最小の価格です。<a
@@ -1541,7 +1528,6 @@ ja:
       transaction_size_updated: 最小リスト価格の設定が更新されました
       file_was_deleted: ファイルが正常に削除されました
       custom_script_disabled: カスタムスクリプトは無効です。有料プランにアップグレードしてください。
-      onboarding_enabled: Stripe Connectのオンボーディングが正常に有効化されました
     seo:
       title: "%{title} | %{service_name} Go 管理パネル"
       description: あなたの%{service_name} Sharetribe Goマーケットプレイスの%{title}設定を管理します

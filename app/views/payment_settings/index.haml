@@ -18,16 +18,17 @@
     .row
       %div
         .col-12
-          - if @presenter.stripe_no_bank_account?
+          - if @presenter.stripe_account_ready || @presenter.stripe_error
+            #stripe_wizard
+              = render "stripe_wizard", presenter: @presenter
+          - else
             %h3= t("payment_settings.bank_account")
             %p
               = t("payment_settings.bank_account_details")
-            - unless @presenter.stripe_error || @presenter.api_seller_account.present?
-              %p
-                = link_to t("payment_settings.add_bank_details"), '#', id: "toggle_stripe_wizard"
-
-          #stripe_wizard{class: @presenter.stripe_error || @presenter.api_seller_account.present? ? "" : "hidden"}
-            = render "stripe_wizard", presenter: @presenter
+            %p
+              = link_to t("payment_settings.add_bank_details"), '#', id: "toggle_stripe_wizard"
+            #stripe_wizard.hidden
+              = render "stripe_wizard", presenter: @presenter
 
           - if !@presenter.paypal_account.present?
             %h3= t("payment_settings.paypal")

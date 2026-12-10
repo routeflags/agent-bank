@@ -191,7 +191,9 @@ describe TransactionService::Order do
                          community_id: community.id,
                          person_id: listing.author_id,
                          stripe_seller_id: 'abc',
-                         stripe_bank_id: '123')
+                         charges_enabled: true,
+                         payouts_enabled: true,
+                         details_submitted: true)
     end
   end
 end

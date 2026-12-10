@@ -5,6 +5,10 @@ module StripeService
       API_2019_12_03 = '2019-12-03'.freeze
       API_2019_02_19 = '2019-02-19'.freeze
 
+      # Lamprey は日本市場向けなので、出品者アカウントの国は日本に固定する。
+      # 国はアカウント作成後に変更できないため、画面で選ばせない。
+      EXPRESS_ACCOUNT_COUNTRY = 'JP'.freeze
+
       class << self
 
         @@mutex ||= Mutex.new # rubocop:disable ClassVars
@@ -72,79 +76,44 @@ module StripeService
           end
         end
 
-        def register_seller(community:, account_info:, metadata: {})
-          with_stripe_payment_config(community) do |payment_settings|
-            case charges_mode(community)
-            when :separate
-              # platform holds captured funds until completion, up to 90 days, then makes transfer
-              payout_mode = {}
-            when :destination
-              # managed accounts, make payout after completion om funds availability date
-              payout_mode =
-                {
-                  settings: {
-                    payouts: {
-                      schedule: {
-                        interval: 'manual'
-                      }
-                    }
-                  }
-                }
-            end
+        # 出品者のコネクテッドアカウントを作る（Express）。
+        #
+        # Express は本人確認も銀行口座の登録も Stripe のホスト画面で行う。
+        # そのためここでは事業者区分だけを渡し、account_token（Custom 専用）は
+        # 使わない。作成後は Account Link でオンボーディングへ送る。
+        def create_express_account(community:, account_info:, metadata: {})
+          with_stripe_payment_config(community) do
             data = {
-              type: 'custom',
-              country: account_info[:address_country],
+              type: 'express',
+              country: EXPRESS_ACCOUNT_COUNTRY,
               email: account_info[:email],
-              account_token: account_info[:token]
+              business_type: account_info[:business_type],
+              requested_capabilities: %w[card_payments transfers],
+              business_profile: {
+                mcc: DEFAULT_MCC,
+                url: account_info[:url]
+              }
             }
-            data[:requested_capabilities] = %w[card_payments transfers]
-            data[:business_profile] = {
-              mcc: DEFAULT_MCC,
-              product_description: "#{account_info[:first_name_kana] || account_info[:first_name]} #{account_info[:last_name_kana] || account_info[:last_name]}",
-              url: account_info[:url]
-            }
-            data.deep_merge!(payout_mode).deep_merge!(metadata: metadata)
-            Stripe::Account.create(data)
+            # destination charges ではプラットフォームが取引完了時に Payouts API で
+            # 手動送金する（StripePayoutJob）。Express でもこの設定は受け付けられる。
+            if charges_mode(community) == :destination
+              data[:settings] = { payouts: { schedule: { interval: 'manual' } } }
+            end
+            Stripe::Account.create(data.merge(metadata: metadata))
           end
         end
 
-        def register_seller_bounding(community:, account_info:, metadata: {})
+        def create_account_link(community:, account_link_params:)
           with_stripe_payment_config(community) do
-            case charges_mode(community)
-            when :separate
-              payout_mode = {}
-            when :destination
-              payout_mode =
-                {
-                  settings: {
-                    payouts: {
-                      schedule: {
-                        interval: 'manual'
-                      }
-                    }
-                  }
-                }
-            end
-            data = {
-              type: 'custom',
-              country: account_info[:address_country],
-              email: account_info[:email],
-              account_token: account_info[:account_token]
-            }
-            data[:requested_capabilities] = %w[card_payments transfers]
-            data[:business_profile] = {
-              mcc: DEFAULT_MCC,
-              product_description: "#{account_info[:first_name]} #{account_info[:last_name]}",
-              url: account_info[:url]
-            }
-            data.deep_merge!(payout_mode).deep_merge!(metadata: metadata)
-            Stripe::Account.create(data)
+            Stripe::AccountLink.create(account_link_params)
           end
         end
 
-        def create_account_link(community:, account_info:, _metadata: {})
+        # 出品者を Express ダッシュボード（残高・送金の確認）へ送る一時リンク。
+        # リンクは使い捨てなので、押されるたびに作り直す。
+        def create_express_dashboard_link(community:, account_id:)
           with_stripe_payment_config(community) do
-            Stripe::AccountLink.create(account_info)
+            Stripe::Account.create_login_link(account_id)
           end
         end
 
@@ -154,26 +123,6 @@ module StripeService
           end
         rescue StandardError
           nil
-        end
-
-        def create_bank_account(community:, account_info:)
-          with_stripe_payment_config(community) do |payment_settings|
-            stripe_account = Stripe::Account.retrieve account_info[:stripe_seller_id]
-            routing = account_info[:bank_routing_number].present? ? { routing_number: account_info[:bank_routing_number] } : {}
-            data = {
-              external_account: {
-                object: 'bank_account',
-                account_number: account_info[:bank_account_number],
-                currency: account_info[:bank_currency],
-                country: account_info[:bank_country],
-                account_holder_name: account_info[:bank_holder_name],
-                account_holder_type: 'individual'
-              }.merge(routing),
-              default_for_currency: true
-            }
-
-            stripe_account.external_accounts.create(data)
-          end
         end
 
         def get_account_balance(community:, account_id:)
@@ -244,17 +193,6 @@ module StripeService
             when :separate, :destination
               Stripe::BalanceTransaction.retrieve(balance_txn_id)
             end
-          end
-        end
-
-        def update_account(community:, account_id:, attrs:)
-          with_stripe_payment_config(community) do |payment_settings|
-            account = Stripe::Account.retrieve(account_id)
-            account.account_token = attrs[:token]
-            account.email = attrs[:email]
-            account.business_profile.mcc = DEFAULT_MCC
-            account.business_profile.url = attrs[:url]
-            account.save
           end
         end
 

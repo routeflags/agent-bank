@@ -39,11 +39,13 @@ module StripeService::Store::StripeAccount
     [:person_id, :string],
     [:stripe_seller_id, :string],
     [:stripe_bank_id, :string],
-    [:stripe_customer_id, :string]
-  )
-
-  StripeBankAccount = EntityUtils.define_builder(
-    [:stripe_bank_id, :string]
+    [:stripe_customer_id, :string],
+    # Connect の状態（account.updated Webhook / Stripe からの再取得で更新）
+    [:charges_enabled, :bool],
+    [:payouts_enabled, :bool],
+    [:details_submitted, :bool],
+    [:requirements_disabled_reason, :string],
+    [:requirements_currently_due, :string]
   )
 
   module_function
@@ -67,14 +69,21 @@ module StripeService::Store::StripeAccount
     from_model(account_model)
   end
 
-  def update_bank_account(community_id:, person_id:, opts:)
-    find_params = {
-      community_id: community_id,
-      person_id: person_id
-    }
-    model = StripeAccountModel.where(find_params).first
-    entity = StripeBankAccount.call(opts)
-    model.update(entity)
+  # Stripe の Account オブジェクトから Connect の状態だけを保存する。
+  # Express では口座番号を預からないため、状態はこの列で追う。
+  def update_connect_status(stripe_seller_id:, account:)
+    model = StripeAccountModel.find_by(stripe_seller_id: stripe_seller_id)
+    return nil if model.nil?
+
+    requirements = account.requirements
+    model.update!(
+      charges_enabled: account.charges_enabled,
+      payouts_enabled: account.payouts_enabled,
+      details_submitted: account.details_submitted,
+      requirements_currently_due: requirements&.currently_due.to_a.to_json,
+      requirements_disabled_reason: requirements&.disabled_reason,
+      connect_updated_at: Time.current
+    )
     from_model(model)
   end
 

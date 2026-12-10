@@ -2159,17 +2159,18 @@ ja:
     add_and_pay: 支払いを確定する
     card_not_stored: "%{service_name}はクレジットカード/デビットカードの情報を保存しません。 決済は代行会社により全て安全に処理されます。"
     missing_payment: あなたの商品は購入または予約できません。%{settings_link}を有効にしてください。
-    stripe_bank_connected: 銀行口座の詳細が正常に設定されました！
-    stripe_can_accept: 現在、銀行口座にお金を受け取る準備が整っています
+    stripe_bank_connected: 支払いの受け取り設定が完了しました！
+    stripe_can_accept: 現在、支払いを受け取る準備が整っています
+    express_dashboard: Stripe ダッシュボードを開く
     stripe_credit_card: クレジットカード
     paypal: PayPal
     paypal_connected: PayPalアカウントが正常に接続されました！
     paypal_can_accept: 現在、PayPalアカウントにお金を受け取る準備が整っています
     paypal_connected_give_permission: セットアップを完了し、PayPalアカウント（<%{email}>）に資金を受け取る準備が整いました。トランザクション手数料の請求を許可してください。
     stripe_account_restricted: アカウントへのオンライン支払いが制限されていますまたは近日中に制限されます！
-    stripe_account_restricted_info: 支払いプロバイダに詳細情報を提供するために銀行口座の詳細を編集してください。
+    stripe_account_restricted_info: Stripe で本人確認に必要な情報を更新してください。
     stripe_account_restricted_soon: アカウントへのオンライン支払いが近日中に制限されます。
-    stripe_account_restricted_soon_info: 支払いプロバイダに詳細情報を提供するために銀行口座の詳細を編集してください。
+    stripe_account_restricted_soon_info: Stripe で本人確認に必要な情報を更新してください。
     stripe_account_pending_verification: アカウントの詳細が正常に保存されました。支払いプロバイダからのアカウントの確認を待っています。
     stripe_account_pending_verification_info: 後で確認して、すべてが正常であることを確認してください。
     seller_account_not_connected: 販売者アカウントが接続されていません
@@ -2219,6 +2220,7 @@ ja:
       individual: 個人です
       company: 法人を代表しています
       account_type: アカウントのタイプ
+      onboarding_redirect_info: 「詳細を保存」を押すとStripeの画面に移動します。本人確認と振込先口座の登録はStripe上で行います。
     form_bank:
       bank_account_number: 口座番号
       bank_routing_number: 銀行支店コード

@@ -49,7 +49,18 @@ module StripeHelper
 
   def user_stripe_active?(community_id, person_id)
     account = StripeService::API::API.accounts.get(community_id: community_id, person_id: person_id).data
-    account && account[:stripe_seller_id].present? && account[:stripe_bank_id].present?
+    stripe_account_active?(account)
+  end
+
+  # 出品者が支払いを受け取れる状態か。
+  # Express では口座番号を預からないため、Connect の状態（account.updated
+  # Webhook で保存）で判定する。
+  def stripe_account_active?(account)
+    account.present? &&
+      account[:stripe_seller_id].present? &&
+      !!account[:details_submitted] &&
+      !!account[:charges_enabled] &&
+      !!account[:payouts_enabled]
   end
 
   def publishable_key(community_id)

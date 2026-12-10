@@ -425,24 +425,6 @@ en:
         >contact the Sharetribe team</a>.
       not_allowed: Unfortunately, the Stripe integration is not available in <a href="%{url}">your
         marketplace country</a>.
-      start_using_onboarding: Start using Stripe Connect Onboarding
-      onboarding_describe: Stripe Connect Onboarding makes it easier for sellers to
-        add their payout details. <a href='%{url}' class='external-link' target='_blank'>Learn
-        more</a>.
-      enable_stripe_connect_onboarding: Enable Stripe Connect Onboarding
-      enable_stripe_connect_onboarding_link: "%{url}."
-      btn_start_using_stripe_connect_onboarding: Start using Stripe Connect Onboarding
-      enable_stripe_connect_onboarding_info: 'Stripe Connect Onboarding makes it easier
-        for sellers to add and edit their payout details: <a href="%{url}" class="external-link"
-        target="_blank">learn more and see how it looks</a>.'
-      enable_stripe_connect_onboarding_info2: Once enabled, it is not possible to
-        disable Stripe Connect Onboarding and go back to the regular payout details
-        form.
-      enable_stripe_connect_onboarding_info3: To proceed, you must first <a href="%{url}"
-        class="external-link" target="_blank">configure Stripe Connect Onboarding
-        in your Stripe Dashboard</a>, then confirm here.
-      i_have_configured_stripe_connect_onboarding: I have configured Stripe Connect
-        Onboarding in my Stripe Dashboard
     transaction_size:
       info_header: Minimum listing price
       info_text: 'If the payment system is enabled in your marketplace, you need to
@@ -1919,7 +1901,6 @@ en:
       file_was_deleted: File was successfully deleted
       custom_script_disabled: Custom script is disabled. Please upgrade to a paid
         plan.
-      onboarding_enabled: Stripe Connect Onboarding successfully enabled
     seo:
       title: "%{title} | %{service_name} Go Admin panel"
       description: Manage the %{title} settings of your %{service_name} Sharetribe

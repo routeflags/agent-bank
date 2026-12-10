@@ -4,34 +4,17 @@
   %div
     .paypal-wizard-content.connect-row
       .col-12
-        = form_tag create_person_payment_settings_path(@current_user), id: "stripe-account-form", multipart: true do
+        = form_tag create_person_payment_settings_path(@current_user), id: "stripe-account-form" do
           = fields_for presenter.stripe_account_form_onboarding do |form|
-            = form.hidden_field :token
-            = form.hidden_field :first_name, value: @current_user.given_name
-            = form.hidden_field :last_name, value: @current_user.family_name
             .row
               .col-12
                 = form.label :business_type, t("stripe_accounts.form_new.account_type")
                 %label.inline
-                  = form.radio_button :business_type, 'individual', checked: true
+                  = form.radio_button :business_type, 'individual'
                   = t("stripe_accounts.form_new.individual")
                 %label.inline
                   = form.radio_button :business_type, 'company'
                   = t("stripe_accounts.form_new.company")
-            .row
-              .col-12
-                = form.label :address_country, t("stripe_accounts.form_new.address_country")+"*"
-                = form.select :address_country, presenter.stripe_available_countries, {prompt: t("stripe_accounts.form_new.select_country"), disabled: @presenter.community.disabled_countries}, {style: "min-width: 200px"}
-
-          .country-dependent{style: 'display:none', "data-country-except" => "XXX"}
-            - base_terms_url = "https://stripe.com/COUNTRY/connect-account/legal#translation"
-            - stripe_link = link_to t("stripe_accounts.form_new.tos_link_title"), base_terms_url, target: '_blank', data: { terms_url: base_terms_url }, id: 'stripe-terms-link'
-            = t("stripe_accounts.form_new.tos_link", stripe_link: stripe_link ).html_safe
-
-            = button_tag t('stripe_accounts.form_new.save_details'), id: :submit_stripe_form
-
-- content_for :extra_javascript do
-  :javascript
-    $(function() {
-      window.ST.StripeBankFormOnboarding.init(#{stripe_default_data2.to_json.html_safe});
-    });
+          %p
+            = t("stripe_accounts.form_new.onboarding_redirect_info")
+          = button_tag t('stripe_accounts.form_new.save_details'), id: :submit_stripe_form

@@ -36,7 +36,7 @@ module TransactionService::Gateway
 
     def stripe_account_created?(community_id:, person_id: nil, settings: Maybe(nil))
       account = StripeService::API::API.accounts.get(community_id: community_id, person_id: person_id).data
-      account && account[:stripe_seller_id].present? && account[:stripe_bank_id].present?
+      StripeHelper.stripe_account_active?(account)
     end
 
   end
