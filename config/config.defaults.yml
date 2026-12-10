@@ -462,8 +462,8 @@ default: &default_settings
   # Funds captured from charge are not available immediately, only after 7 days
   stripe_payout_delay: 7.5
 
-  # Key pattern to ensure production keys
-  stripe_private_key_pattern: "\\Ask_test_.{24,200}\\z"
+  # APIキー形式は環境別に制限する。開発・テストは test key（sk_test_ / rk_test_）のみ。
+  stripe_private_key_pattern: "\\A[rs]k_test_.{24,200}\\z"
   stripe_publishable_key_pattern: "\\Apk_test_.{24,200}\\z"
 
   # Stripe allows to hold funds up to 90 days
@@ -512,7 +512,7 @@ production: &production_settings
   active_storage_service: amazon
 
   log_level: INFO
-  stripe_private_key_pattern: "\\Ask_live_.{24,200}\\z"
+  stripe_private_key_pattern: "\\A[rs]k_live_.{24,200}\\z"
   stripe_publishable_key_pattern: "\\Apk_live_.{24,200}\\z"
 
 staging:
@@ -522,7 +522,7 @@ staging:
   active_storage_service: amazon
 
   log_level: INFO
-  stripe_private_key_pattern: "\\Ask_(test|live)_.{24,200}\\z"
+  stripe_private_key_pattern: "\\A[rs]k_(test|live)_.{24,200}\\z"
   stripe_publishable_key_pattern: "\\Apk_(test|live)_.{24,200}\\z"
 
 development:
