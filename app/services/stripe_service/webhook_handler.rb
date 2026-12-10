@@ -79,16 +79,39 @@ module StripeService
 
       # チャージバックの発生・決着を支払いに記録する。
       # 送金してよいかの判定は StripeService::API::Payments が行う。
+      #
+      # Issue #175: StripePayoutJob は max_attempts=1 のため、dispute が
+      # under_review の間に一度失敗すると、won になっても送金が再開されない。
+      # won / warning_closed で確定したときだけ、未送金の取引を1回だけ再投入する。
+      # 二重送金防止は Payments#payout 側（transfered 済みは早期return）でも行う。
       def handle_dispute(dispute)
         payment = StripePayment.find_by(stripe_charge_id: dispute.charge)
         return if payment.nil?
 
-        payment.update!(
-          dispute_status: dispute.status,
-          disputed_at: payment.disputed_at || Time.zone.at(dispute.created),
-          dispute_amount_cents: dispute.amount,
-          dispute_reason: dispute.reason
-        )
+        payment.with_lock do
+          payment.update!(
+            dispute_status: dispute.status,
+            disputed_at: payment.disputed_at || Time.zone.at(dispute.created),
+            dispute_amount_cents: dispute.amount,
+            dispute_reason: dispute.reason
+          )
+
+          resume_payout_if_resolved(payment, dispute.status)
+        end
+      end
+
+      # dispute が送金可能な状態で確定した取引だけ、送金を再開する。
+      # - won / warning_closed 以外（lost 等）では再開しない
+      # - 返金済み・送金済み・キャンセル済みでは再開しない
+      # - Webhook の再送や並行処理でも二重に送金しない（with_lock + status チェック）
+      def resume_payout_if_resolved(payment, dispute_status)
+        return unless StripePayment::RESOLVED_DISPUTE_STATUSES.include?(dispute_status.to_s)
+        return if payment.refunded_at.present?
+        return if payment.status == "transfered"
+        return if payment.status == "canceled"
+        return if payment.transaction_id.blank? || payment.community_id.blank?
+
+        StripePayoutJob.new(payment.transaction_id, payment.community_id).delay.perform
       end
 
       # 返金された支払いを記録する。

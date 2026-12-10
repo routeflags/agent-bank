@@ -86,6 +86,12 @@ module StripeService::API
 
       def payout(tx)
         payment = PaymentStore.get(tx.community_id, tx.id)
+        # 二重送金防止 (#175): 既に送金済みなら何もしない。
+        # Webhook 再送・ジョブ再試行・手動再実行のいずれでも1回だけ送金される。
+        # Stripe 側の冪等性は perform_* 呼び出し側の idempotency key に依存するため、
+        # ここでの status チェックが最後のガードになる。
+        return payment if payment && payment[:status] == "transfered"
+
         blocked_reason = payout_blocked_reason(payment)
         raise PayoutBlocked, blocked_reason if blocked_reason
 
