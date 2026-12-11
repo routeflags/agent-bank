@@ -86,7 +86,8 @@ module StripeService
     # 再実行しても二重に記録・enqueue しない。
     def payout_already_handled?(payment)
       StripePayment::PAYOUT_FINISHED_STATUSES.include?(payment.status.to_s) ||
-        payment.refunded_at.present? ||
+        # 部分返金（#172）は残額を送金できるのでスキップしない。
+        payment.fully_refunded? ||
         payment.payout_blocked_at.present? ||
         payment.payout_failed_at.present? ||
         pending_payout_job?(payment)

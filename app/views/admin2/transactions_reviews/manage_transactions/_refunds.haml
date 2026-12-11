@@ -1,0 +1,31 @@
+%section.transaction-refunds
+  .refunds-wrapper
+    %h2= t('admin2.manage_transactions.refund.history_title')
+    - if pr.refunds.empty?
+      %p= t('admin2.manage_transactions.refund.history_empty')
+    - else
+      %table.admin-transactions-table
+        %thead
+          %tr
+            %th= t('admin2.manage_transactions.refund.history_created_at')
+            %th= t('admin2.manage_transactions.refund.history_amount')
+            %th= t('admin2.manage_transactions.refund.history_status')
+            %th= t('admin2.manage_transactions.refund.history_reason')
+            %th= t('admin2.manage_transactions.refund.history_executed_by')
+            %th= t('admin2.manage_transactions.refund.history_detail')
+        %tbody
+          - pr.refunds.each do |refund|
+            %tr
+              %td= l(refund.created_at, format: :short)
+              %td= Money.new(refund.amount_cents.to_i, refund.currency.presence || pr.community.currency).format
+              %td= t("admin2.manage_transactions.refund.statuses.#{refund.status}", default: refund.status)
+              %td= refund.reason.presence || t('admin2.manage_transactions.refund.no_reason')
+              %td= pr.refund_executor_name(refund) || t('admin2.manage_transactions.refund.no_executor')
+              %td
+                - if refund.stripe_refund_id.present?
+                  %span= refund.stripe_refund_id
+                - if refund.error_message.present?
+                  %div.refund-error
+                    = [refund.error_code, refund.error_message].compact.join(': ')
+                - if refund.pending?
+                  %div.refund-pending= t('admin2.manage_transactions.refund.pending_note')

@@ -644,8 +644,8 @@ ja:
       learn_more_about: なにするかについては、こちらをご覧ください。
       review_the_transaction: 取引を確認する
     transaction_refunded:
-      subject: 注文が返金されました - %{buyer}さんからの紛争が%{service_name}チームによって承認されました
-      marketplace_team_has_approved_the_cancellation: "%{transaction_link}の紛争が%{service_name}チームによって承認され、支払いが返金されました。"
+      subject: 注文が返金されました - %{service_name}チームが返金を処理しました
+      marketplace_team_has_approved_the_cancellation: "%{transaction_link}の支払いが%{service_name}チームによって返金されました。"
       you_should_receive_a_refund_soon: 返金を受け取るはずです。何か問題がある場合は、%{service_name}チームに連絡できます。
     transaction_cancellation_dismissed:
       subject: 注文の紛争が却下されました - %{buyer}さんからの紛争が%{service_name}チームによって拒否されました

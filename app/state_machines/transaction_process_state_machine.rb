@@ -25,8 +25,10 @@ class TransactionProcessStateMachine
   transition from: :payment_intent_requires_action, to: [:preauthorized, :payment_intent_action_expired, :payment_intent_failed]
   transition from: :preauthorized,                  to: [:paid, :rejected, :pending_ext, :errored]
   transition from: :pending_ext,                    to: [:paid, :rejected]
-  transition from: :paid,                           to: [:confirmed, :canceled, :disputed]
+  transition from: :paid,                           to: [:confirmed, :canceled, :disputed, :refunded]
   transition from: :disputed,                       to: [:refunded, :dismissed]
+  # Issue #172: 確定済み取引も管理者が返金できる（Stripe 返金と同時に遷移）
+  transition from: :confirmed,                      to: [:refunded]
 
   after_transition do |transaction, transition|
     transaction.update_columns(

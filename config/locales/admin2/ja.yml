@@ -805,6 +805,29 @@ ja:
         title: '配送方法:'
         delivering_to: "%{address}に配送"
         pickup: ピックアップ
+      refund:
+        succeeded: "%{amount} を返金しました（理由: %{reason}）"
+        marked_only: 返金済みとして記録しました（Stripe 以外の決済のため、返金は各決済サービス側で行ってください）
+        pending: Stripe に返金を送信しました。結果待ちのため、Stripe ダッシュボードで成否を確認してください
+        unknown_amount: 返金額不明
+        no_reason: 理由なし
+        no_executor: 不明
+        pending_note: 結果未確認。Stripe ダッシュボードで確認してください。
+        history_title: 返金履歴
+        history_empty: 返金はありません
+        history_created_at: 実行日時
+        history_amount: 金額
+        history_status: 状態
+        history_reason: 理由
+        history_executed_by: 実施者
+        history_detail: 詳細
+        statuses:
+          pending: 処理中
+          succeeded: 完了
+          failed: 失敗
+        errors:
+          not_refundable: この取引は返金できません。取引状態と決済手段を確認してください
+          transition_failed: Stripe の返金は成功しましたが、取引状態の更新に失敗しました。取引一覧を再読み込みして確認してください
       popups:
         mark_transaction_as_completed:
           title: トランザクションを完了とマーク
@@ -818,6 +841,16 @@ ja:
           title: トランザクションを返金済みとマーク
           body: トランザクション#%{transaction}を返金済みとマークします。このアクションは元に戻すことができません。
           submit: 返金済みとマーク
+        stripe_refund:
+          title: Stripe で返金する
+          body: トランザクション#%{transaction}の代金を Stripe で購入者に返金します。この操作は元に戻せません。
+          refundable_amount: "返金可能額: %{amount}"
+          amount_label: 返金額（空欄なら全額）
+          amount_help: 空欄にすると返金可能額を全額返金します。金額を指定すると部分返金になります。
+          reason_label: 返金理由（記録に残ります）
+          reverse_transfer_label: 出品者への送金済み分を取り戻す
+          reverse_transfer_help: 送金済みの場合は出品者の Stripe 残高から回収します。残高不足で失敗したときは、このチェックを外して実行するとプラットフォーム負担で返金します。
+          submit: 返金する
         dismiss_and_payout:
           title: トランザクションを却下して支払う
           body: トランザクション#%{transaction}を却下して支払います。このアクションは元に戻すことができません。
@@ -827,6 +860,7 @@ ja:
         dispute: 紛争…
         manage_reviews: レビューを管理する
         mark_as_refunded: 払い戻しとしてマーク…
+        stripe_refund: 返金する…
         dismiss_and_payout: 却下して支払う…
       status_transaction:
         conversation: 会話

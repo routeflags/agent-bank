@@ -99,6 +99,39 @@ class Admin2::TransactionsPresenter
     @payment ||= TransactionService::Transaction.payment_details(transaction)
   end
 
+  # 返金操作（Issue #172）用の支払い情報。
+  # Stripe 決済でない取引（PayPal 等）は nil を返す。
+  def stripe_payment
+    return @stripe_payment if defined?(@stripe_payment)
+
+    @stripe_payment = transaction.stripe_payments.order(:id).last
+  end
+
+  def refunds
+    @refunds ||= stripe_payment ? stripe_payment.stripe_refunds.order(:id) : StripeRefund.none
+  end
+
+  # Stripe で実際に返金できる状態か
+  # （チャージがあり、未返金で、チャージバックが未決着でない）。
+  def refundable?
+    stripe_payment.present? &&
+      stripe_payment.refundable? &&
+      stripe_payment.remaining_refundable_cents.positive? &&
+      !stripe_payment.unresolved_dispute?
+  end
+
+  def refundable_amount
+    return nil unless refundable?
+
+    Money.new(stripe_payment.remaining_refundable_cents, stripe_payment.currency)
+  end
+
+  def refund_executor_name(refund)
+    return nil if refund.executed_by_id.blank?
+
+    Person.find_by(id: refund.executed_by_id)&.display_name.presence || refund.executed_by_id
+  end
+
   def listing_price
     transaction.unit_price
   end

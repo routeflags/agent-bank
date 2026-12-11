@@ -225,6 +225,35 @@ module StripeService
           end
         end
 
+        # 返金を作る（Issue #172）。
+        #
+        # destination charges の場合、返金はプラットフォーム残高から引き落とされる。
+        # reverse_transfer: true で出品者への送金済み分を回収する（部分返金では
+        # 返金額の割合に応じて Stripe が自動按分する）。
+        #
+        # refund_application_fee は使わない。本実装は application_fee_amount を
+        # 使わず transfer_data.amount の差額で手数料を確保しており、
+        # ApplicationFee オブジェクトが存在しないため true を送ると Stripe が
+        # "it has no application fee" でエラーになる。
+        #
+        # 二重返金を防ぐため、呼び出し側は取引単位の idempotency key を渡せる。
+        def create_refund(community:, charge_id:, amount_cents: nil, reverse_transfer: true, refund_application_fee: false, metadata: {}, idempotency_key: nil)
+          with_stripe_payment_config(community) do |payment_settings|
+            params = {
+              charge: charge_id,
+              reverse_transfer: !!reverse_transfer,
+              refund_application_fee: !!refund_application_fee
+            }
+            params[:amount] = amount_cents if amount_cents.present?
+            params[:metadata] = metadata if metadata.present?
+
+            options = {}
+            options[:idempotency_key] = idempotency_key if idempotency_key.present?
+
+            Stripe::Refund.create(params, options)
+          end
+        end
+
         def test_mode?(community)
           with_stripe_payment_config(community) do |payment_settings|
             Stripe.api_key =~ /^sk_test/

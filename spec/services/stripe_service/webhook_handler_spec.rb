@@ -161,11 +161,18 @@ RSpec.describe StripeService::WebhookHandler do
         .not_to(change { Delayed::Job.count })
     end
 
-    it "返金済みなら再開しない" do
+    it "全額返金済みなら再開しない" do
       create_payment(refunded_at: Time.current)
 
       expect { described_class.handle(dispute_event(type: "charge.dispute.closed", status: "won")) }
         .not_to(change { Delayed::Job.count })
+    end
+
+    it "部分返金なら残額の送金を再開する（Issue #172）" do
+      create_payment(refunded_at: Time.current, refunded_amount_cents: 500, sum_cents: 1200)
+
+      expect { described_class.handle(dispute_event(type: "charge.dispute.closed", status: "won")) }
+        .to change { Delayed::Job.count }.by(1)
     end
 
     it "キャンセル済みなら再開しない" do

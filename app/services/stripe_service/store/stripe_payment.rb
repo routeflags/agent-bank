@@ -41,6 +41,7 @@ module StripeService::Store::StripePayment
     [:dispute_amount_cents, :fixnum],
     [:dispute_reason, :string],
     [:refunded_at, :time],
+    [:refunded_amount_cents, :fixnum],
     [:stripe_payment_intent_id, :string],
     [:stripe_payment_intent_status, :string],
     [:stripe_payment_intent_client_secret, :string]

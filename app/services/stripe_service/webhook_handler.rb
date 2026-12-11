@@ -91,13 +91,15 @@ module StripeService
 
       # 送金を止めていた決着が送金可能（won / warning_closed）になったときだけ再開する。
       # - lost などでは再開しない
-      # - 返金済み・送金済み・キャンセル済みは対象外
+      # - 全額返金済み・送金済み・キャンセル済みは対象外
+      # - 部分返金は残額を送金できるので再開する（#172。送金額は
+      #   execute_payout が Transfer 残額から計算する）
       # - payout_blocked_at を同じトランザクションで消すことで、イベント再送や
       #   別イベントで二重にジョブを積まない（ジョブ側も冪等）
       def resume_payout_after_dispute(payment)
         return unless StripePayment::RESOLVED_DISPUTE_STATUSES.include?(payment.dispute_status.to_s)
         return if payment.payout_blocked_at.blank?
-        return if payment.refunded_at.present?
+        return if payment.fully_refunded?
         return if StripePayment::PAYOUT_FINISHED_STATUSES.include?(payment.status.to_s)
 
         Delayed::Job.enqueue(
@@ -115,15 +117,22 @@ module StripeService
         options
       end
 
-      # 返金された支払いを記録する。
-      # 一部返金でも送金するとプラットフォームが差額を負担するため、金額を問わず
-      # 記録して送金を止める。分配の再計算は返金処理（#172）で行う。
+      # 返金された支払いを記録する（Issue #172）。
+      #
+      # アプリ起票の返金（管理画面・rake）だけでなく、Stripe ダッシュボードでの
+      # 返金もここで拾う。累計返金額は Stripe の amount_refunded を正とする。
+      # 送金可否の判定は StripeService::API::Payments が行う。
       def handle_charge_refunded(charge)
         payment = StripePayment.find_by(stripe_charge_id: charge.id)
         return if payment.nil?
         return if charge.amount_refunded.to_i <= 0
 
-        payment.update!(refunded_at: payment.refunded_at || Time.current)
+        payment.with_lock do
+          payment.update!(
+            refunded_at: payment.refunded_at || Time.current,
+            refunded_amount_cents: [payment.refunded_amount_cents.to_i, charge.amount_refunded.to_i].max
+          )
+        end
       end
     end
   end

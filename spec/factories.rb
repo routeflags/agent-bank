@@ -469,6 +469,22 @@ FactoryBot.define do
     request_token         {'ddd'}
   end
 
+  factory :stripe_refund do
+    stripe_payment_id    {1}
+    community_id         {123}
+    transaction_id       {321}
+    stripe_charge_id     {"CCC"}
+    stripe_refund_id     {"re_TEST"}
+    amount_cents         {100}
+    currency             {"EUR"}
+    status               {"succeeded"}
+    reverse_transfer     {true}
+    refund_application_fee {false}
+    reason               {"test"}
+    executed_by_id       {"AAA"}
+    executed_from        {"admin"}
+  end
+
   factory :stripe_payment do
     community_id      {123}
     transaction_id    {321}

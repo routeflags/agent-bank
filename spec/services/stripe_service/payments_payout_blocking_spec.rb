@@ -39,12 +39,22 @@ RSpec.describe StripeService::API::Payments do
 
   describe "送金の中止判定" do
     def payment(overrides = {})
-      {
-        subtotal: Money.new(1000, "JPY"),
-        commission: Money.new(100, "JPY"),
-        dispute_status: nil,
-        refunded_at: nil
-      }.merge(overrides)
+      StripePayment.new(
+        {
+          community_id: 1,
+          transaction_id: 42,
+          status: "paid",
+          currency: "JPY",
+          sum_cents: 1200,
+          commission_cents: 100,
+          buyer_commission_cents: 0,
+          subtotal_cents: 1100,
+          stripe_charge_id: "ch_175",
+          dispute_status: nil,
+          refunded_at: nil,
+          refunded_amount_cents: 0
+        }.merge(overrides)
+      )
     end
 
     it "チャージバック対応中なら送金しない" do
@@ -155,6 +165,63 @@ RSpec.describe StripeService::API::Payments do
     it "支払い記録がなければ送金しない" do
       expect { described_class.payout(tx) }
         .to raise_error(described_class::PayoutPaymentMissing, /支払い記録がない/)
+    end
+
+    it "全額返金済みなら Stripe を呼ばずに差し止める" do
+      create_payment(refunded_at: Time.current, refunded_amount_cents: 1200)
+      expect(StripeService::API::StripeAPIWrapper).not_to receive(:perform_payout)
+      expect(StripeService::API::StripeAPIWrapper).not_to receive(:perform_transfer)
+
+      expect { described_class.payout(tx) }
+        .to raise_error(described_class::PayoutBlocked, /全額返金済み/)
+    end
+
+    it "出品者から取り戻さずに返金した場合は残額を送金しない" do
+      payment = create_payment(refunded_at: Time.current, refunded_amount_cents: 500)
+      FactoryBot.create(:stripe_refund, stripe_payment_id: payment.id,
+                                        stripe_refund_id: "re_no_reverse", amount_cents: 500,
+                                        status: "succeeded", reverse_transfer: false)
+      expect(StripeService::API::StripeAPIWrapper).not_to receive(:perform_payout)
+
+      expect { described_class.payout(tx) }
+        .to raise_error(described_class::PayoutBlocked, /取り戻していない返金/)
+    end
+
+    it "一部返金なら逆転後の残額だけを送金する" do
+      create_payment(refunded_at: Time.current, refunded_amount_cents: 500)
+      stub_seller_account
+      allow(StripeService::API::StripeAPIWrapper).to receive(:charges_mode).and_return(:destination)
+      allow(StripeService::API::StripeAPIWrapper).to receive(:get_charge)
+        .and_return(double(transfer: "tr_destination"))
+      allow(StripeService::API::StripeAPIWrapper).to receive(:get_transfer)
+        .and_return(double(amount: 1000, amount_reversed: 500, currency: "jpy"))
+      expect(StripeService::API::StripeAPIWrapper).to receive(:perform_payout)
+        .with(hash_including(amount_cents: 500))
+        .once
+        .and_return(double(id: "po_172"))
+
+      described_class.payout(tx)
+
+      payment = StripePayment.find_by(transaction_id: 42)
+      expect(payment.status).to eq("transfered")
+      expect(payment.stripe_transfer_id).to eq("po_172")
+    end
+
+    it "逆転で送金残高が 0 なら Payout を呼ばずに完了扱いにする" do
+      create_payment(refunded_at: Time.current, refunded_amount_cents: 500)
+      stub_seller_account
+      allow(StripeService::API::StripeAPIWrapper).to receive(:charges_mode).and_return(:destination)
+      allow(StripeService::API::StripeAPIWrapper).to receive(:get_charge)
+        .and_return(double(transfer: "tr_destination"))
+      allow(StripeService::API::StripeAPIWrapper).to receive(:get_transfer)
+        .and_return(double(amount: 500, amount_reversed: 500, currency: "jpy"))
+      expect(StripeService::API::StripeAPIWrapper).not_to receive(:perform_payout)
+
+      described_class.payout(tx)
+
+      payment = StripePayment.find_by(transaction_id: 42)
+      expect(payment.status).to eq("transfered")
+      expect(payment.stripe_transfer_id).to eq("ZERO")
     end
 
     it "destination モードでも Payout に idempotency key を渡す" do

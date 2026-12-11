@@ -92,11 +92,33 @@ module Admin
       result.success
     end
 
-    # Admins have to contact users, discuss with them and decide what to do.
-    # Refunds are not done via the marketplace but outside of it.
-    # There is no actual refund for now.
-    def refund
-      transition_to!(:refunded)
+    # 管理者の返金操作（Issue #172）。
+    #
+    # Stripe 決済なら Stripe 返金を実行し、成功したときだけ取引を返金済みにする。
+    # Stripe 決済でない（PayPal 等）取引は従来どおり状態遷移だけで「返金済み」
+    # にする（返金自体は Stripe 外で行う既存の運用を壊さない）。
+    #
+    # @param refund_params [Hash] amount / reason / reverse_transfer
+    # @return [Result::Success, Result::Error] 成功時 data は stripe_refunds の記録
+    def refund(refund_params = {})
+      unless can_transition_to?(:refunded)
+        return Result::Error.new(I18n.t("admin2.manage_transactions.refund.errors.not_refundable"))
+      end
+
+      # Stripe の支払い記録が無い決済（PayPal 等）は状態遷移のみ
+      return transition_refunded(Result::Success.new(nil)) if latest_stripe_payment.nil?
+
+      result = StripeService::API::API.payments.refund(
+        transaction,
+        amount_cents: refund_params[:amount].presence,
+        reason: refund_params[:reason].presence,
+        executed_by_id: current_user&.id,
+        executed_from: "admin",
+        reverse_transfer: reverse_transfer_requested?(refund_params[:reverse_transfer])
+      )
+      return result unless result.success
+
+      transition_refunded(result)
     end
 
     def dismiss
@@ -107,6 +129,30 @@ module Admin
 
     def can_transition_to?(new_status)
       transaction && state_machine.can_transition_to?(new_status)
+    end
+
+    def latest_stripe_payment
+      transaction.stripe_payments.order(:id).last
+    end
+
+    # 状態遷移を1つのトランザクションに包む。
+    # transition_to! は current_state を先に書き込むため、遷移が失敗すると
+    # 「状態だけ返金済み・遷移記録や通知なし」で復旧できなくなる（#172 レビュー）。
+    def transition_refunded(result)
+      ActiveRecord::Base.transaction { transition_to!(:refunded) }
+      result
+    rescue StandardError => e
+      Rails.logger.error(
+        "[Admin::TransactionsService] refund transition failed transaction_id=#{transaction.id}: #{e.message}"
+      )
+      Result::Error.new(I18n.t("admin2.manage_transactions.refund.errors.transition_failed"))
+    end
+
+    # チェックボックス未指定（パラメータなし）は「取り戻す」を既定とする。
+    def reverse_transfer_requested?(value)
+      return true if value.nil?
+
+      !!ActiveModel::Type::Boolean.new.cast(value)
     end
 
     def transition_to!(new_state)

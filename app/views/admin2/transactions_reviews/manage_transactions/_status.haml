@@ -20,6 +20,9 @@
               %path{d: 'M7 10a.375.375 0 100 .75.375.375 0 000-.75'}
               %path{d: 'M12.813 10.432A1.774 1.774 0 0111.226 13H2.774a1.773 1.773 0 01-1.586-2.568l4.225-8.45a1.774 1.774 0 013.174 0l4.226 8.45zM7 7.75v-3'}
           = t('admin2.manage_transactions.action_button.dispute')
+        - if pr.refundable?
+          %a.dropdown-item.negative{'data-target' => '#transactionStripeRefundModal', 'data-toggle' => 'modal', href: '#'}
+            = t('admin2.manage_transactions.action_button.stripe_refund')
 
   - if transaction.status == 'confirmed'
     .transaction-admin-actions.dropdown
@@ -30,9 +33,15 @@
             %g{fill: 'none', 'fill-rule' => 'evenodd', 'stroke-linecap' => 'round', 'stroke-linejoin' => 'round'}
               %path{d: 'M5.30722367 11.1549173L1 13l1.845953-4.30809399L10.53872933 1 13 3.46127067zM11 5L9 3M5 11L3 9'}
           = t('admin2.manage_transactions.action_button.manage_reviews')
+        - if pr.refundable?
+          %a.dropdown-item.negative{'data-target' => '#transactionStripeRefundModal', 'data-toggle' => 'modal', href: '#'}
+            = t('admin2.manage_transactions.action_button.stripe_refund')
 
   - if transaction.status == 'disputed'
     .transaction-admin-actions.admin-actions-inline-buttons
-      = link_to t('admin2.manage_transactions.action_button.mark_as_refunded'), '#', class: %i[btn btn-secondary btn-sm], 'data-target' => '#transactionRefundedModal', 'data-toggle' => 'modal'
+      - if pr.refundable?
+        = link_to t('admin2.manage_transactions.action_button.stripe_refund'), '#', class: %i[btn btn-secondary btn-sm], 'data-target' => '#transactionStripeRefundModal', 'data-toggle' => 'modal'
+      - else
+        = link_to t('admin2.manage_transactions.action_button.mark_as_refunded'), '#', class: %i[btn btn-secondary btn-sm], 'data-target' => '#transactionRefundedModal', 'data-toggle' => 'modal'
       %span.admin-action-or or
       = link_to t('admin2.manage_transactions.action_button.dismiss_and_payout'), '#', class: %i[btn btn-primary btn-sm], 'data-target' => '#transactionDismissModal', 'data-toggle' => 'modal'

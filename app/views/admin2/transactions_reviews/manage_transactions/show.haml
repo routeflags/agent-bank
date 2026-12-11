@@ -15,7 +15,7 @@
     %h2
       = transaction_title
     = render 'header', pr: pr
-    = render 'status', transaction: transaction
+    = render 'status', transaction: transaction, pr: pr
     - if pr.show_next_step? || pr.shipping? || pr.pickup?
       = render 'next_steps', pr: pr, transaction: transaction, listing_title: listing_title
 
@@ -37,8 +37,13 @@
     %h2= t('admin2.manage_transactions.timeline_and_conversation', count: transaction.conversation&.messages&.size.to_i)
     = render partial: 'message', collection: pr.messages_and_actions, as: :message_or_action, locals: { starter: pr.buyer }
 
+- if pr.stripe_payment.present?
+  = render 'refunds', pr: pr
+
 - content_for :popup_layout do
   = render 'mark_as_completed_popup', transaction: transaction
   = render 'dispute_popup', transaction: transaction
   = render 'mark_as_refunded_popup', transaction: transaction
+  - if pr.refundable?
+    = render 'stripe_refund_popup', transaction: transaction, pr: pr
   = render 'dismiss_and_payout_popup', transaction: transaction

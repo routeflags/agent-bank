@@ -964,6 +964,29 @@ en:
         title: 'Delivery method:'
         delivering_to: Shipping to %{address}
         pickup: Pickup
+      refund:
+        succeeded: "Refunded %{amount} (reason: %{reason})"
+        marked_only: Marked as refunded (this is not a Stripe payment; issue the refund in the payment provider)
+        pending: Stripe accepted the refund. It is pending; check the result in the Stripe dashboard.
+        unknown_amount: Unknown amount
+        no_reason: No reason
+        no_executor: Unknown
+        pending_note: Result not confirmed. Check the Stripe dashboard.
+        history_title: Refund history
+        history_empty: No refunds
+        history_created_at: Created at
+        history_amount: Amount
+        history_status: Status
+        history_reason: Reason
+        history_executed_by: Executed by
+        history_detail: Detail
+        statuses:
+          pending: Pending
+          succeeded: Succeeded
+          failed: Failed
+        errors:
+          not_refundable: This transaction cannot be refunded. Check its state and payment method.
+          transition_failed: Stripe refund succeeded but updating the transaction state failed. Reload the transaction list to verify.
       popups:
         mark_transaction_as_completed:
           title: Mark the transaction as completed
@@ -981,6 +1004,17 @@ en:
           body: 'Mark the transaction #%{transaction} as refunded. You can''t undo
             this action.'
           submit: Mark as Refunded
+        stripe_refund:
+          title: Refund with Stripe
+          body: 'Refund the payment of transaction #%{transaction} to the buyer with
+            Stripe. You can''t undo this action.'
+          refundable_amount: "Refundable amount: %{amount}"
+          amount_label: Amount (blank for full refund)
+          amount_help: Leave blank to refund the whole refundable amount. Enter an amount for a partial refund.
+          reason_label: Refund reason (stored in the record)
+          reverse_transfer_label: Recover the amount already paid out to the seller
+          reverse_transfer_help: When the payout already happened, this recovers the seller share from the seller Stripe balance. If it fails due to an insufficient balance, run it again with this unchecked to refund at the platform's cost.
+          submit: Refund
         dismiss_and_payout:
           title: Dismiss and payout the transaction
           body: 'Dismiss and payout the transaction #%{transaction}. You can''t undo
@@ -991,6 +1025,7 @@ en:
         dispute: Dispute…
         manage_reviews: Manage reviews
         mark_as_refunded: Mark as refunded…
+        stripe_refund: Refund…
         dismiss_and_payout: Dismiss and payout…
       status_transaction:
         conversation: Conversation

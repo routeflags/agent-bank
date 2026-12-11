@@ -156,7 +156,7 @@ RSpec.describe "StripeWebhooks", type: :request do
   end
 
   describe "charge.refunded" do
-    it "返金日時を記録する" do
+    it "返金日時と累計返金額を記録する" do
       payment = create_stripe_payment(stripe_charge_id: "ch_refunded_1")
       payload = event_payload(
         id: "evt_refund_1",
@@ -172,7 +172,50 @@ RSpec.describe "StripeWebhooks", type: :request do
       signed_post(payload)
 
       expect(response).to have_http_status(:ok)
-      expect(payment.reload.refunded_at).to be_present
+      payment.reload
+      expect(payment.refunded_at).to be_present
+      expect(payment.refunded_amount_cents).to eq(1200)
+    end
+
+    it "部分返金の累計を記録する（Issue #172）" do
+      payment = create_stripe_payment(stripe_charge_id: "ch_refunded_2")
+      payload = event_payload(
+        id: "evt_refund_2",
+        type: "charge.refunded",
+        object: {
+          id: "ch_refunded_2",
+          object: "charge",
+          amount_refunded: 500,
+          refunded: false
+        }
+      )
+
+      signed_post(payload)
+
+      expect(response).to have_http_status(:ok)
+      payment.reload
+      expect(payment.refunded_amount_cents).to eq(500)
+      expect(payment.refunded_cents).to eq(500)
+      expect(payment.fully_refunded?).to be(false)
+    end
+
+    it "同じイベントの再送では累計返金額を増やさない" do
+      payment = create_stripe_payment(stripe_charge_id: "ch_refunded_3")
+      payload = event_payload(
+        id: "evt_refund_3",
+        type: "charge.refunded",
+        object: {
+          id: "ch_refunded_3",
+          object: "charge",
+          amount_refunded: 500,
+          refunded: false
+        }
+      )
+
+      signed_post(payload)
+      signed_post(payload)
+
+      expect(payment.reload.refunded_amount_cents).to eq(500)
     end
   end
 

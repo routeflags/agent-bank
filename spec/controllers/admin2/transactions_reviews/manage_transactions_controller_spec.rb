@@ -207,23 +207,28 @@ describe Admin2::TransactionsReviews::ManageTransactionsController, type: :contr
 
     #
     # Refund action send emails to seler, buyer
+    # Issue #172: 管理画面の返金は Stripe 返金を伴う。
     #
     it 'refund' do
+      allow(StripeService::API::StripeAPIWrapper).to receive(:create_refund)
+        .and_return(double(id: 're_admin_spec', amount: 200))
+
       get :refund, params: {community_id: community.id, id: transaction.id}
 
       transaction.reload
       expect(transaction.current_state).to eq 'refunded'
+      expect(transaction.stripe_payments.last.refunded_amount_cents).to eq 200
 
       ActionMailer::Base.deliveries = []
       process_jobs
 
       email_to_seller = ActionMailer::Base.deliveries[0]
       expect(email_to_seller.to.include?(seller.confirmed_notification_emails_to)).to eq true
-      expect(email_to_seller.subject).to eq 'Order marked as refunded - The Sharetribe team has approved the dispute from Proto T'
+      expect(email_to_seller.subject).to eq 'Order refunded - The Sharetribe team has refunded the payment'
 
       email_to_buyer = ActionMailer::Base.deliveries[1]
       expect(email_to_buyer.to.include?(buyer.confirmed_notification_emails_to)).to eq true
-      expect(email_to_buyer.subject).to eq 'Order marked as refunded - The Sharetribe team has approved the dispute from Proto T'
+      expect(email_to_buyer.subject).to eq 'Order refunded - The Sharetribe team has refunded the payment'
     end
 
     it 'dissmis the cancelation' do

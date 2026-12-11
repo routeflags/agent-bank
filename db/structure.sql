@@ -1640,8 +1640,38 @@ CREATE TABLE `stripe_payments` (
   `payout_blocked_reason` varchar(255) DEFAULT NULL,
   `payout_failed_at` datetime(6) DEFAULT NULL,
   `payout_error` varchar(255) DEFAULT NULL,
+  `refunded_amount_cents` int(11) DEFAULT 0,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB AUTO_INCREMENT=4 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_uca1400_ai_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `stripe_refunds`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `stripe_refunds` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `stripe_payment_id` int(11) NOT NULL,
+  `community_id` int(11) DEFAULT NULL,
+  `transaction_id` int(11) DEFAULT NULL,
+  `stripe_charge_id` varchar(255) DEFAULT NULL,
+  `stripe_refund_id` varchar(255) DEFAULT NULL,
+  `amount_cents` int(11) DEFAULT NULL,
+  `currency` varchar(8) DEFAULT NULL,
+  `status` varchar(255) NOT NULL DEFAULT 'pending',
+  `reverse_transfer` tinyint(1) NOT NULL DEFAULT 1,
+  `refund_application_fee` tinyint(1) NOT NULL DEFAULT 0,
+  `reason` varchar(255) DEFAULT NULL,
+  `executed_by_id` varchar(255) DEFAULT NULL,
+  `executed_from` varchar(255) DEFAULT NULL,
+  `error_code` varchar(255) DEFAULT NULL,
+  `error_message` varchar(255) DEFAULT NULL,
+  `succeeded_at` datetime(6) DEFAULT NULL,
+  `created_at` datetime(6) NOT NULL,
+  `updated_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `index_stripe_refunds_on_stripe_refund_id` (`stripe_refund_id`),
+  KEY `index_stripe_refunds_on_stripe_payment_id` (`stripe_payment_id`),
+  KEY `index_stripe_refunds_on_status` (`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `stripe_webhook_events`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -1903,6 +1933,8 @@ CREATE TABLE `wallets` (
 
 INSERT INTO `schema_migrations` (version) VALUES
 ('20261212000000'),
+('20261211185901'),
+('20261211185900'),
 ('20261210030200'),
 ('20261210030100'),
 ('20261210030000'),

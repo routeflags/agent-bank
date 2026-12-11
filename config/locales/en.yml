@@ -782,11 +782,9 @@ en:
       learn_more_about: learn more about what to do here
       review_the_transaction: Review the transaction
     transaction_refunded:
-      subject: Order marked as refunded - The %{service_name} team has approved the
-        dispute from %{buyer}
+      subject: Order refunded - The %{service_name} team has refunded the payment
       marketplace_team_has_approved_the_cancellation: The %{service_name} team has
-        approved the dispute for %{transaction_link} and has marked the payment as
-        refunded.
+        refunded the payment for %{transaction_link}.
       you_should_receive_a_refund_soon: You should receive a refund soon. You can
         contact the %{service_name} team if there is any further issue.
     transaction_cancellation_dismissed:

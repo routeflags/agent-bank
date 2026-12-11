@@ -125,6 +125,36 @@ class StripeService::Report
     result
   end
 
+  def create_refund_start
+    result = create_refund.merge({
+      "event": "stripe_call"
+    })
+    logger.info('create_refund_start', nil, result)
+    result
+  end
+
+  def create_refund_success
+    stripe_payment&.reload
+    result = create_refund.merge({
+      "event": "stripe_call_succeeded",
+      "stripe_payment_id": stripe_payment&.id,
+      "stripe_charge_id": stripe_payment&.stripe_charge_id,
+      "stripe_refunded_amount_cents": stripe_payment&.refunded_amount_cents
+    })
+    logger.info('create_refund_success', nil, result)
+    result
+  end
+
+  def create_refund_failed
+    result = create_refund.merge({
+      "event": "stripe_call_failed",
+      "stripe_payment_id": stripe_payment&.id,
+      "stripe_error": stripe_error
+    })
+    logger.info('create_refund_failed', nil, result)
+    result
+  end
+
   def create_intent_start
     result = create_intent.merge({
       "event": "stripe_call"
@@ -254,6 +284,15 @@ class StripeService::Report
       "stripe_op": "create_intent",
       "transaction_id": tx.id,
       "stripe_seller_id": stripe_account.stripe_seller_id
+    }
+  end
+
+  def create_refund
+    {
+      "stripe_op": "create_refund",
+      "transaction_id": tx.id,
+      "stripe_payment_id": stripe_payment&.id,
+      "stripe_charge_id": stripe_payment&.stripe_charge_id
     }
   end
 
