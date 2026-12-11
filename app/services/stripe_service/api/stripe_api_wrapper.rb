@@ -109,14 +109,6 @@ module StripeService
           end
         end
 
-        # 出品者を Express ダッシュボード（残高・送金の確認）へ送る一時リンク。
-        # リンクは使い捨てなので、押されるたびに作り直す。
-        def create_express_dashboard_link(community:, account_id:)
-          with_stripe_payment_config(community) do
-            Stripe::Account.create_login_link(account_id)
-          end
-        end
-
         def check_balance(community:)
           with_stripe_payment_config(community) do |payment_settings|
             Stripe::Balance.retrieve

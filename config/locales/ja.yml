@@ -2161,7 +2161,7 @@ ja:
     missing_payment: あなたの商品は購入または予約できません。%{settings_link}を有効にしてください。
     stripe_bank_connected: 支払いの受け取り設定が完了しました！
     stripe_can_accept: 現在、支払いを受け取る準備が整っています
-    express_dashboard: Stripe ダッシュボードを開く
+    express_dashboard_via_email: 残高や入金の確認は、Stripe から届くメールのリンクから行えます。
     stripe_credit_card: クレジットカード
     paypal: PayPal
     paypal_connected: PayPalアカウントが正常に接続されました！

@@ -41,7 +41,7 @@ describe "Stripe onboarding settings page", type: :request do
     expect(doc.at_css("select[name='stripe_account_form_onboarding[address_country]']")).to be_nil
   end
 
-  it 'オンボーディング済みなら Stripe ダッシュボードへのリンクを出す' do
+  it 'オンボーディング済みなら編集リンクと、メールでダッシュボードに入る案内を出す' do
     FactoryBot.create(:stripe_account,
                       community_id: community.id,
                       person_id: person.id,
@@ -53,7 +53,9 @@ describe "Stripe onboarding settings page", type: :request do
     links = settings_page.css("a").map { |a| a["href"].to_s }
 
     expect(response.status).to eq(200)
-    expect(links).to include(a_string_matching(%r{/settings/stripe_dashboard\z}))
+    # 制限キーでは login_links を使えないため、ダッシュボードへのリンクは出さない
+    expect(links).not_to include(a_string_matching(%r{/settings/stripe_dashboard\z}))
     expect(links).to include(a_string_matching(%r{/settings/redirect_to_stripe\z}))
+    expect(settings_page.text).to include(I18n.t("stripe_accounts.express_dashboard_via_email", locale: :ja))
   end
 end

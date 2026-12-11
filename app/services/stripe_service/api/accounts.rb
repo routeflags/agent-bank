@@ -40,12 +40,6 @@ module StripeService::API
       result[:url]
     end
 
-    # オンボーディング済みの出品者を Express ダッシュボードへ送る URL を作る。
-    def create_dashboard_link(community_id:, account_id:)
-      result = stripe_api.create_express_dashboard_link(community: community_id, account_id: account_id)
-      result[:url]
-    end
-
     # Stripe から最新のアカウント状態を取得して DB を更新する。
     # Webhook（account.updated）が届く前でも設定画面を正しく出すために使う。
     def refresh_status(community_id:, person_id:)

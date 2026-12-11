@@ -98,50 +98,6 @@ describe PaymentSettingsController, type: :controller do
     end
   end
 
-  describe 'GET #stripe_dashboard' do
-    it 'オンボーディング済みなら Express ダッシュボードへリダイレクトする' do
-      FactoryBot.create(:stripe_account, community_id: community.id, person_id: person.id,
-                                         stripe_seller_id: 'acct_express_1',
-                                         details_submitted: true,
-                                         charges_enabled: true,
-                                         payouts_enabled: true)
-      allow(Stripe::Account).to receive(:create_login_link)
-        .and_return(Stripe::LoginLink.construct_from(url: 'https://connect.stripe.com/express/abc'))
-
-      get :stripe_dashboard, params: { person_id: person.username }
-
-      expect(response.location).to eq 'https://connect.stripe.com/express/abc'
-    end
-
-    it 'オンボーディング未完了なら設定画面へ戻す' do
-      FactoryBot.create(:stripe_account, community_id: community.id, person_id: person.id,
-                                         stripe_seller_id: 'acct_express_1',
-                                         details_submitted: true,
-                                         charges_enabled: true,
-                                         payouts_enabled: false)
-      expect(Stripe::Account).not_to receive(:create_login_link)
-
-      get :stripe_dashboard, params: { person_id: person.username }
-
-      expect(response).to redirect_to(action: :index)
-    end
-
-    it 'Stripe がエラーを返したら設定画面へ戻す' do
-      FactoryBot.create(:stripe_account, community_id: community.id, person_id: person.id,
-                                         stripe_seller_id: 'acct_express_1',
-                                         details_submitted: true,
-                                         charges_enabled: true,
-                                         payouts_enabled: true)
-      allow(Stripe::Account).to receive(:create_login_link)
-        .and_raise(Stripe::InvalidRequestError.new('No dashboard access', nil))
-
-      get :stripe_dashboard, params: { person_id: person.username }
-
-      expect(response).to redirect_to(person_payment_settings_path(person.username))
-      expect(flash[:error]).to eq 'No dashboard access'
-    end
-  end
-
   describe 'GET #stripe_callback' do
     it 'Stripe の最新状態を保存して設定画面へ戻す' do
       FactoryBot.create(:stripe_account, community_id: community.id, person_id: person.id,

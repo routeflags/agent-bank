@@ -49,11 +49,9 @@ class Person::PaymentSettingsPresenter
     )
   end
 
-  # オンボーディング済みの出品者を Express ダッシュボードへ送る URL。
-  def dashboard_link
-    StripeService::API::API.accounts.create_dashboard_link(community_id: community.id,
-                                                           account_id: stripe_account[:stripe_seller_id])
-  end
+  # オンボーディング済みの出品者は Stripe のメールからダッシュボードへ入る。
+  # 制限キー（rk_）では login_links API を使えないため、リンク生成は行わない。
+  # 参照: Issue #173
 
   def stripe_account
     @stripe_account ||= stripe_accounts_api.get(community_id: community.id, person_id: person.id).data || {}

@@ -2590,7 +2590,7 @@ en:
       enable transactions.
     stripe_bank_connected: Payout settings configured successfully!
     stripe_can_accept: You are now all set to receive payments
-    express_dashboard: Open Stripe dashboard
+    express_dashboard_via_email: To check your balance and payouts, use the link in the email from Stripe.
     stripe_credit_card: Credit card
     paypal: PayPal
     paypal_connected: PayPal account connected successfully!

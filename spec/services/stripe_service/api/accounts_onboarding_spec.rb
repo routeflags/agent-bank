@@ -101,18 +101,6 @@ describe StripeService::API::Accounts do
     end
   end
 
-  describe '#create_dashboard_link' do
-    it '出品者を Express ダッシュボードへ送る一時リンクを作る' do
-      expect(Stripe::Account).to receive(:create_login_link)
-        .with('acct_express_1')
-        .and_return(Stripe::LoginLink.construct_from(url: 'https://connect.stripe.com/express/abc'))
-
-      url = accounts_api.create_dashboard_link(community_id: community.id, account_id: 'acct_express_1')
-
-      expect(url).to eq 'https://connect.stripe.com/express/abc'
-    end
-  end
-
   describe '#refresh_status' do
     let!(:stripe_account) do
       FactoryBot.create(:stripe_account, community_id: community.id, person_id: person.id,

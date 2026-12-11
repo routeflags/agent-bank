@@ -165,7 +165,6 @@ Rails.application.routes.draw do
     post '/:person_id/settings/payments' => 'payment_settings#create', :as => :create_person_payment_settings
     get '/:person_id/settings/redirect_to_stripe' => 'payment_settings#redirect_to_stripe', :as => :person_payment_settings_redirect_to_stripe
     get '/:person_id/settings/stripe_callback' => 'payment_settings#stripe_callback', :as => :person_payment_settings_stripe_callback
-    get '/:person_id/settings/stripe_dashboard' => 'payment_settings#stripe_dashboard', :as => :person_payment_settings_stripe_dashboard
     get '/:person_id/settings/payments/paypal_account' => 'paypal_accounts#index', :as => :paypal_account_settings_payment
 
     get  '/:person_id/settings/two_factor'         => 'two_factor_settings#show',    :as => :person_two_factor_settings

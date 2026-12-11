@@ -36,4 +36,5 @@
     .col-12
       = link_to t("stripe_accounts.form_new.edit"), person_payment_settings_redirect_to_stripe_path(@current_user), class: "btn btn-primary", target: "_blank"
       - if presenter.stripe_account_verified?
-        = link_to t("stripe_accounts.express_dashboard"), person_payment_settings_stripe_dashboard_path(@current_user), class: "btn btn-default"
+        %p.payment-settings-note
+          = t("stripe_accounts.express_dashboard_via_email")

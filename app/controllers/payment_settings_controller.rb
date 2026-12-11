@@ -53,19 +53,8 @@ class PaymentSettingsController < ApplicationController
     redirect_to person_payment_settings_path(@current_user.username)
   end
 
-  # 登録済みの出品者を Express ダッシュボード（残高・送金の確認）へ送る。
-  def stripe_dashboard
-    unless @presenter.stripe_account_verified?
-      flash[:error] = t('stripe_accounts.seller_account_not_connected')
-      return redirect_to(action: :index)
-    end
-
-    redirect_to @presenter.dashboard_link, allow_other_host: true
-  rescue StandardError => e
-    flash[:error] = e.message
-    redirect_to person_payment_settings_path(@current_user.username)
-  end
-
+  # 登録済みの出品者は Stripe のメールからダッシュボードへ入るため、
+  # ここでは案内だけを出す（Issue #173）。
   private
 
   def set_service
