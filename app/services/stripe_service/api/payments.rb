@@ -3,6 +3,10 @@ module StripeService::API
     # チャージバック対応中・返金済みの取引で送金を止めたときに投げる。
     class PayoutBlocked < StandardError; end
 
+    # 支払い記録がないのに送金しようとしたときのエラー（データ不整合）。
+    # 差し止め（PayoutBlocked）と区別し、監視に乗せる。
+    class PayoutPaymentMissing < StandardError; end
+
     class << self
       PaymentStore = StripeService::Store::StripePayment
 
@@ -79,58 +83,50 @@ module StripeService::API
 
         status = payment[:dispute_status]
         return nil if status.blank?
-        return nil if StripePayment::RESOLVED_DISPUTE_STATUSES.include?(status)
+        return nil if StripePayment::RESOLVED_DISPUTE_STATUSES.include?(status.to_s)
 
         "チャージバック対応中（#{status}）のため送金を中止しました"
       end
 
+      # 送金予定時刻。初回送金（TransactionConfirmedJob）と再開
+      # （WebhookHandler / PayoutBackfill）で同じ規則を使う。
+      # :separate は即時（nil）、:destination は残高利用可能日 + 24 時間。
+      def payout_run_at(payment)
+        return nil unless stripe_api.charges_mode(payment[:community_id]) == :destination
+
+        default_available = APP_CONFIG.stripe_payout_delay.to_f.days.from_now
+        (payment[:available_on] || default_available) + 24.hours
+      end
+
+      # 出品者への送金を実行する。
+      #
+      # Issue #175: dispute 対応中に一度止まった送金を、勝訴後に一度だけ安全に
+      # 再開できるよう、次の順で判定する。
+      #   1. 送金済み・キャンセル済みなら何もしない（二重送金の防止）
+      #   2. チャージバック・返金で止めるべきなら差し止めを記録して例外
+      #   3. Stripe 呼び出しとステータス更新までを支払い行のロックで直列化
+      # Stripe 側の idempotency key も併用し、DB 更新前に落ちても二重送金しない。
       def payout(tx)
-        payment = PaymentStore.get(tx.community_id, tx.id)
-        blocked_reason = payout_blocked_reason(payment)
-        raise PayoutBlocked, blocked_reason if blocked_reason
+        payment_record = find_payment_record(tx)
+        raise PayoutPaymentMissing, payout_blocked_reason(nil) if payment_record.nil?
 
-        wrap_in_report(tx: tx, start: :create_payout_start, success: :create_payout_success, failed: :create_payout_failed) do
-          seller_account = accounts_api.get(community_id: tx.community_id, person_id: tx.listing_author_id).data
+        blocked_reason = nil
+        result = payment_record.with_lock do
+          payment = PaymentStore.from_model(payment_record)
+          next payment if payout_finished?(payment)
 
-          seller_gets = payment[:subtotal] - payment[:commission]
-
-          case stripe_api.charges_mode(tx.community_id)
-          when :separate
-            seller_gets -= payment[:real_fee] || 0
-            if seller_gets > 0
-              result = stripe_api.perform_transfer(
-                community: tx.community_id,
-                account_id: seller_account[:stripe_seller_id],
-                amount_cents: multiply_100(seller_gets.cents, payment[:sum].currency),
-                amount_currency: payment[:sum].currency,
-                initial_amount: payment[:subtotal].cents,
-                charge_id: payment[:stripe_charge_id],
-                metadata: { sharetribe_transaction_id: tx.id }
-              )
-            end
-          when :destination
-            if seller_gets > 0
-              charge = stripe_api.get_charge(community: tx.community_id, charge_id: payment[:stripe_charge_id])
-              transfer = stripe_api.get_transfer(community: tx.community_id, transfer_id: charge.transfer)
-              result = stripe_api.perform_payout(
-                community: tx.community_id,
-                account_id: seller_account[:stripe_seller_id],
-                amount_cents: transfer.amount,
-                currency: transfer.currency,
-                metadata: { shretribe_order_id: tx.id }
-              )
-            end
+          blocked_reason = payout_blocked_reason(payment)
+          if blocked_reason
+            record_payout_blocked(payment_record, blocked_reason)
+            next nil
           end
 
-          payment = PaymentStore.update(transaction_id: tx.id, community_id: tx.community_id,
-                                        data: {
-                                          status: 'transfered',
-                                          stripe_transfer_id: seller_gets > 0 ? result.id : "ZERO",
-                                          transfered_at: Time.zone.now
-                                        })
-
-          payment
+          execute_payout(tx, payment)
         end
+
+        raise PayoutBlocked, blocked_reason if blocked_reason
+
+        result
       end
 
       def stripe_api
@@ -147,6 +143,84 @@ module StripeService::API
       end
 
       private
+
+      def find_payment_record(tx)
+        StripePayment.where(community_id: tx.community_id, transaction_id: tx.id).first
+      end
+
+      def payout_finished?(payment)
+        StripePayment::PAYOUT_FINISHED_STATUSES.include?(payment[:status].to_s)
+      end
+
+      # 差し止めを次回の再開判定で拾えるよう記録する。
+      # 送金可能になったら webhook（WebhookHandler）が payout_blocked_at を消して
+      # ジョブを積み直す。
+      def record_payout_blocked(payment_record, reason)
+        payment_record.update_columns(
+          payout_blocked_at: Time.current,
+          payout_blocked_reason: reason,
+          updated_at: Time.current
+        )
+      end
+
+      def execute_payout(tx, payment)
+        wrap_in_report(tx: tx, start: :create_payout_start, success: :create_payout_success, failed: :create_payout_failed) do
+          seller_account = accounts_api.get(community_id: tx.community_id, person_id: tx.listing_author_id).data
+
+          seller_gets = payment[:subtotal] - payment[:commission]
+
+          case stripe_api.charges_mode(tx.community_id)
+          when :separate
+            seller_gets -= payment[:real_fee] || 0
+            if seller_gets > 0
+              result = stripe_api.perform_transfer(
+                community: tx.community_id,
+                account_id: seller_account[:stripe_seller_id],
+                amount_cents: multiply_100(seller_gets.cents, payment[:sum].currency),
+                amount_currency: payment[:sum].currency,
+                initial_amount: payment[:subtotal].cents,
+                charge_id: payment[:stripe_charge_id],
+                metadata: { sharetribe_transaction_id: tx.id },
+                idempotency_key: transfer_idempotency_key(tx)
+              )
+            end
+          when :destination
+            if seller_gets > 0
+              charge = stripe_api.get_charge(community: tx.community_id, charge_id: payment[:stripe_charge_id])
+              transfer = stripe_api.get_transfer(community: tx.community_id, transfer_id: charge.transfer)
+              result = stripe_api.perform_payout(
+                community: tx.community_id,
+                account_id: seller_account[:stripe_seller_id],
+                amount_cents: transfer.amount,
+                currency: transfer.currency,
+                metadata: { shretribe_order_id: tx.id },
+                idempotency_key: payout_idempotency_key(tx)
+              )
+            end
+          end
+
+          PaymentStore.update(transaction_id: tx.id, community_id: tx.community_id,
+                              data: {
+                                status: 'transfered',
+                                stripe_transfer_id: seller_gets > 0 ? result.id : "ZERO",
+                                transfered_at: Time.zone.now,
+                                payout_blocked_at: nil,
+                                payout_blocked_reason: nil,
+                                payout_failed_at: nil,
+                                payout_error: nil
+                              })
+        end
+      end
+
+      # Stripe の idempotency key はエンドポイントごとに別のものを使う。
+      # 同じ key でも Transfer と Payout では意味が異なるため、接頭辞で分ける。
+      def transfer_idempotency_key(tx)
+        "lamprey-transfer-tx-#{tx.id}"
+      end
+
+      def payout_idempotency_key(tx)
+        "lamprey-payout-tx-#{tx.id}"
+      end
 
       # https://stripe.com/docs/currencies#special-cases
       def multiply_100(sum, currency)

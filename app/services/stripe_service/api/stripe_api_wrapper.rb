@@ -131,25 +131,32 @@ module StripeService
           end
         end
 
-        def perform_payout(community:, account_id:, amount_cents:, currency:, metadata: {})
+        # 二重送金を防ぐため、呼び出し側は取引単位の idempotency key を渡せる。
+        # 同じ key での再実行は Stripe 側で同一の Payout を返す（新規作成しない）。
+        def perform_payout(community:, account_id:, amount_cents:, currency:, metadata: {}, idempotency_key: nil)
           with_stripe_payment_config(community) do |payment_settings|
-            Stripe::Payout.create({amount: amount_cents, currency: currency}.merge(metadata: metadata), {stripe_account: account_id})
+            options = { stripe_account: account_id }
+            options[:idempotency_key] = idempotency_key if idempotency_key.present?
+            Stripe::Payout.create({amount: amount_cents, currency: currency}.merge(metadata: metadata), options)
           end
         end
 
-        def perform_transfer(community:, account_id:, amount_cents:, amount_currency:, initial_amount:, charge_id:, metadata: {})
+        # Transfer も同じく idempotency key で再実行を吸収する。
+        def perform_transfer(community:, account_id:, amount_cents:, amount_currency:, initial_amount:, charge_id:, metadata: {}, idempotency_key: nil)
           with_stripe_payment_config(community) do |payment_settings|
             charge = Stripe::Charge.retrieve(charge_id)
             balance_txn = Stripe::BalanceTransaction.retrieve(charge.balance_transaction)
             balance_currency = balance_txn.currency.upcase
             # when platform balance is, say in EUR, but prices are in USD, recalc amount
             fixed_amount = balance_currency == amount_currency ? amount_cents : (amount_cents * 1.0 / initial_amount * balance_txn.amount).to_i
+            options = {}
+            options[:idempotency_key] = idempotency_key if idempotency_key.present?
             Stripe::Transfer.create({
                 amount: fixed_amount,
                 currency: balance_currency,
                 destination: account_id,
                 source_transaction: charge_id
-              }.merge(metadata: metadata))
+              }.merge(metadata: metadata), options)
           end
         end
 

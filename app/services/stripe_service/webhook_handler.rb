@@ -54,8 +54,10 @@ module StripeService
         case event.type
         when "account.updated"
           handle_account_updated(object)
-        when "charge.dispute.created", "charge.dispute.closed"
-          handle_dispute(object)
+        when "charge.dispute.created"
+          handle_dispute(object, resume_payout: false)
+        when "charge.dispute.closed"
+          handle_dispute(object, resume_payout: true)
         when "charge.refunded"
           handle_charge_refunded(object)
         end
@@ -68,16 +70,49 @@ module StripeService
 
       # チャージバックの発生・決着を支払いに記録する。
       # 送金してよいかの判定は StripeService::API::Payments が行う。
-      def handle_dispute(dispute)
+      #
+      # Issue #175: 決着が won / warning_closed で、実際に送金を止めていた場合は
+      # 未送金分のジョブを1度だけ積み直す。
+      def handle_dispute(dispute, resume_payout:)
         payment = StripePayment.find_by(stripe_charge_id: dispute.charge)
         return if payment.nil?
 
-        payment.update!(
-          dispute_status: dispute.status,
-          disputed_at: payment.disputed_at || Time.zone.at(dispute.created),
-          dispute_amount_cents: dispute.amount,
-          dispute_reason: dispute.reason
+        payment.with_lock do
+          payment.update!(
+            dispute_status: dispute.status,
+            disputed_at: payment.disputed_at || Time.zone.at(dispute.created),
+            dispute_amount_cents: dispute.amount,
+            dispute_reason: dispute.reason
+          )
+
+          resume_payout_after_dispute(payment) if resume_payout
+        end
+      end
+
+      # 送金を止めていた決着が送金可能（won / warning_closed）になったときだけ再開する。
+      # - lost などでは再開しない
+      # - 返金済み・送金済み・キャンセル済みは対象外
+      # - payout_blocked_at を同じトランザクションで消すことで、イベント再送や
+      #   別イベントで二重にジョブを積まない（ジョブ側も冪等）
+      def resume_payout_after_dispute(payment)
+        return unless StripePayment::RESOLVED_DISPUTE_STATUSES.include?(payment.dispute_status.to_s)
+        return if payment.payout_blocked_at.blank?
+        return if payment.refunded_at.present?
+        return if StripePayment::PAYOUT_FINISHED_STATUSES.include?(payment.status.to_s)
+
+        Delayed::Job.enqueue(
+          StripePayoutJob.new(payment.transaction_id, payment.community_id),
+          payout_resume_options(payment)
         )
+        payment.update!(payout_blocked_at: nil, payout_blocked_reason: nil)
+      end
+
+      # 初回送金と同じスケジュールで再開する（早期送金・残高不足を避ける）。
+      def payout_resume_options(payment)
+        options = { priority: 9 }
+        run_at = StripeService::API::API.payments.payout_run_at(payment)
+        options[:run_at] = run_at if run_at.present?
+        options
       end
 
       # 返金された支払いを記録する。
