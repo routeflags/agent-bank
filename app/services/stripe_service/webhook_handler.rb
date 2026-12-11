@@ -102,9 +102,17 @@ module StripeService
 
         Delayed::Job.enqueue(
           StripePayoutJob.new(payment.transaction_id, payment.community_id),
-          priority: 9
+          payout_resume_options(payment)
         )
         payment.update!(payout_blocked_at: nil, payout_blocked_reason: nil)
+      end
+
+      # 初回送金と同じスケジュールで再開する（早期送金・残高不足を避ける）。
+      def payout_resume_options(payment)
+        options = { priority: 9 }
+        run_at = StripeService::API::API.payments.payout_run_at(payment)
+        options[:run_at] = run_at if run_at.present?
+        options
       end
 
       # 返金された支払いを記録する。

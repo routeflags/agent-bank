@@ -55,13 +55,12 @@ RSpec.describe StripePayoutJob do
     expect(payment.payout_error).to eq("network down")
   end
 
-  it "差し止め（PayoutBlocked）は失敗として記録しない" do
+  it "差し止め（PayoutBlocked）は正常な待機として扱い、失敗を記録しない" do
     payment = create_payment
     allow(payments_api).to receive(:payout)
       .and_raise(StripeService::API::Payments::PayoutBlocked, "チャージバック対応中")
 
-    expect { described_class.new(42, 1).perform }
-      .to raise_error(StripeService::API::Payments::PayoutBlocked)
+    expect { described_class.new(42, 1).perform }.not_to raise_error
 
     payment.reload
     expect(payment.payout_failed_at).to be_nil

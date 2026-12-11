@@ -17,12 +17,14 @@ class StripePayoutJob < Struct.new(:transaction_id, :community_id)
     # 失敗を管理者が追えるようここで記録する。
     record_payout_failure(tx, result.error_msg) if result.is_a?(Result::Error)
     result
+  rescue StripeService::API::Payments::PayoutBlocked => exception
+    # 差し止めは異常ではなく、dispute 決着待ちの正常な状態。
+    # payout_blocked_at に記録済みで、再開は webhook（WebhookHandler）が行う。
+    # 失敗ジョブを残すと監視がノイズになるため、ジョブは成功として終える。
+    Rails.logger.info("[StripePayoutJob] payout blocked transaction_id=#{transaction_id}: #{exception.message}")
+    nil
   rescue StandardError => exception
-    # 差し止め（PayoutBlocked）は異常ではなく、dispute 決着待ちの正常な状態。
-    # 再実行は webhook が行うため失敗として記録しない。
-    if tx && !exception.is_a?(StripeService::API::Payments::PayoutBlocked)
-      record_payout_failure(tx, exception.message)
-    end
+    record_payout_failure(tx, exception.message) if tx
 
     params_to_airbrake = StripeService::Report.new(tx: tx, exception: exception).create_payout_failed
     error(self, exception, {stripe: params_to_airbrake})

@@ -60,8 +60,10 @@ class StripePayment < ApplicationRecord
   PAYMENT_INTENT_FAILED = 'failed'.freeze
 
   # 送金が差し止め・失敗したままの支払い（管理者の確認・再実行対象）。
+  # 送金済み・キャンセル済みの行は、古いフラグが残っていても対象外にする。
   scope :payout_attention, -> {
-    where.not(payout_blocked_at: nil).or(where.not(payout_failed_at: nil))
+    unfinished = where.not(status: PAYOUT_FINISHED_STATUSES)
+    unfinished.where.not(payout_blocked_at: nil).or(unfinished.where.not(payout_failed_at: nil))
   }
 
   def intent?

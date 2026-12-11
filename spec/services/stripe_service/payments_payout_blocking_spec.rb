@@ -99,6 +99,7 @@ RSpec.describe StripeService::API::Payments do
     it "未送金なら1回だけ送金し、idempotency key を渡す" do
       create_payment
       stub_seller_account
+      expect_any_instance_of(StripePayment).to receive(:with_lock).and_call_original
       allow(StripeService::API::StripeAPIWrapper).to receive(:charges_mode).and_return(:separate)
       expect(StripeService::API::StripeAPIWrapper).to receive(:perform_transfer)
         .with(hash_including(
@@ -153,7 +154,7 @@ RSpec.describe StripeService::API::Payments do
 
     it "支払い記録がなければ送金しない" do
       expect { described_class.payout(tx) }
-        .to raise_error(described_class::PayoutBlocked, /支払い記録がない/)
+        .to raise_error(described_class::PayoutPaymentMissing, /支払い記録がない/)
     end
 
     it "destination モードでも Payout に idempotency key を渡す" do
@@ -185,6 +186,20 @@ RSpec.describe StripeService::API::Payments do
 
       expect(result).to be_a(Result::Error)
       expect(StripePayment.find_by(transaction_id: 42).status).to eq("paid")
+    end
+  end
+
+  # 通常の example は DatabaseCleaner のトランザクションで包まれるため、
+  # 「ロック内で raise すると記録がロールバックされる」実装ミスを検出できない。
+  # トランザクションなし（truncation）で検証する。
+  describe "差し止め記録の永続性", :'no-transaction' => true do
+    it "PayoutBlocked を投げても差し止め記録は残る" do
+      payment = create_payment(dispute_status: "under_review")
+
+      expect { described_class.payout(tx) }
+        .to raise_error(described_class::PayoutBlocked)
+
+      expect(StripePayment.find(payment.id).payout_blocked_at).to be_present
     end
   end
 end

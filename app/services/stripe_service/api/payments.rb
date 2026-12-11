@@ -3,6 +3,10 @@ module StripeService::API
     # チャージバック対応中・返金済みの取引で送金を止めたときに投げる。
     class PayoutBlocked < StandardError; end
 
+    # 支払い記録がないのに送金しようとしたときのエラー（データ不整合）。
+    # 差し止め（PayoutBlocked）と区別し、監視に乗せる。
+    class PayoutPaymentMissing < StandardError; end
+
     class << self
       PaymentStore = StripeService::Store::StripePayment
 
@@ -79,9 +83,19 @@ module StripeService::API
 
         status = payment[:dispute_status]
         return nil if status.blank?
-        return nil if StripePayment::RESOLVED_DISPUTE_STATUSES.include?(status)
+        return nil if StripePayment::RESOLVED_DISPUTE_STATUSES.include?(status.to_s)
 
         "チャージバック対応中（#{status}）のため送金を中止しました"
+      end
+
+      # 送金予定時刻。初回送金（TransactionConfirmedJob）と再開
+      # （WebhookHandler / PayoutBackfill）で同じ規則を使う。
+      # :separate は即時（nil）、:destination は残高利用可能日 + 24 時間。
+      def payout_run_at(payment)
+        return nil unless stripe_api.charges_mode(payment[:community_id]) == :destination
+
+        default_available = APP_CONFIG.stripe_payout_delay.to_f.days.from_now
+        (payment[:available_on] || default_available) + 24.hours
       end
 
       # 出品者への送金を実行する。
@@ -94,7 +108,7 @@ module StripeService::API
       # Stripe 側の idempotency key も併用し、DB 更新前に落ちても二重送金しない。
       def payout(tx)
         payment_record = find_payment_record(tx)
-        raise PayoutBlocked, payout_blocked_reason(nil) if payment_record.nil?
+        raise PayoutPaymentMissing, payout_blocked_reason(nil) if payment_record.nil?
 
         blocked_reason = nil
         result = payment_record.with_lock do

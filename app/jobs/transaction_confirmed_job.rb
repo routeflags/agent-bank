@@ -24,10 +24,9 @@ class TransactionConfirmedJob < Struct.new(:conversation_id, :community_id)
 
     if transaction.payment_gateway == :stripe
       payment = StripeService::Store::StripePayment.get(community_id, transaction.id)
-      default_available = APP_CONFIG.stripe_payout_delay.to_f.days.from_now
-      available_date = (payment[:available_on] || default_available) + 24.hours
+      run_at = StripeService::API::API.payments.payout_run_at(payment)
       case StripeService::API::API.wrapper.charges_mode(community_id)
-      when :destination then Delayed::Job.enqueue(StripePayoutJob.new(transaction.id, community_id), :priority => 9, :run_at => available_date)
+      when :destination then Delayed::Job.enqueue(StripePayoutJob.new(transaction.id, community_id), :priority => 9, :run_at => run_at)
       when :separate then Delayed::Job.enqueue(StripePayoutJob.new(transaction.id, community_id), :priority => 9)
       end
     end

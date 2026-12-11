@@ -115,6 +115,27 @@ RSpec.describe StripeService::WebhookHandler do
       expect(payment.payout_blocked_at).to be_nil
     end
 
+    it "送金可能日が未来なら初回と同じスケジュールで run_at を合わせる" do
+      allow(StripeService::API::StripeAPIWrapper).to receive(:charges_mode).and_return(:destination)
+      available_on = 1.day.from_now
+      create_payment(available_on: available_on)
+
+      described_class.handle(dispute_event(type: "charge.dispute.closed", status: "won"))
+
+      job = Delayed::Job.where(failed_at: nil).order(:id).last
+      expect(job.run_at).to be_within(1.minute).of(available_on + 24.hours)
+    end
+
+    it "separate モードでは即時に再開する" do
+      allow(StripeService::API::StripeAPIWrapper).to receive(:charges_mode).and_return(:separate)
+      create_payment(available_on: 1.day.from_now)
+
+      described_class.handle(dispute_event(type: "charge.dispute.closed", status: "won"))
+
+      job = Delayed::Job.where(failed_at: nil).order(:id).last
+      expect(job.run_at).to be_within(1.minute).of(Time.current)
+    end
+
     it "lost では再開しない" do
       payment = create_payment
 

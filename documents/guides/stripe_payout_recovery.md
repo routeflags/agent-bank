@@ -51,19 +51,49 @@ Stripe のチャージバック（dispute）で止まった出品者送金を、
 
 - `StripePayoutJob` は Stripe エラー（`Result::Error`）と例外のとき、
   `payout_failed_at` / `payout_error` を記録する。
-- 差し止め（`PayoutBlocked`）は失敗ではなく正常な待機状態なので記録しない。
+- 差し止め（`PayoutBlocked`）は失敗ではなく正常な待機状態なので、通知も失敗記録もせず、
+  ジョブは成功として終える。
 - 自動再試行はしない。管理者が状況を確認して次の rake で再実行する。
 
 ```bash
 # 差し止め・失敗中の支払いを一覧（読み取りのみ）
 bin/rails lamprey:stripe:payout:status
 
-# 指定取引の送金を再実行（送金可否は payout 側が再判定）
+# #175 デプロイ後に一度だけ。デプロイ前に止まった送金を失敗ジョブから復元する
+# （既定は dry-run。対象一覧を確認してから CONFIRM=1 で実行する）
+bin/rails lamprey:stripe:payout:backfill
+CONFIRM=1 bin/rails lamprey:stripe:payout:backfill
+
+# 指定取引の送金を再実行（既定は対象の表示のみ）
 bin/rails 'lamprey:stripe:payout:retry[42,1]'
+CONFIRM=1 bin/rails 'lamprey:stripe:payout:retry[42,1]'
 ```
 
 `retry` はジョブを積むだけ。dispute が続いていれば `payout` が再び差し止めるので、
-`lost` の取引が誤って送金されることはない。
+`lost` の取引が誤って送金されることはない。`retry` も初回と同じ予定時刻
+（`:destination` は `available_on + 24h`、`:separate` は即時）で積むため、
+表示される「送金予定」を確認してから実行する。
+
+> **#175 デプロイ時の必須作業**: `CONFIRM=1 bin/rails lamprey:stripe:payout:backfill` を一度実行する。
+> それ以前の実装（#171）は差し止めを DB に記録していないため、失敗した
+> `StripePayoutJob` から `payout_blocked_at` を復元し、既に won / warning_closed で
+> 決着している取引はその場で再開ジョブを積む。
+
+## 二重送金を防ぐ範囲と限界
+
+Stripe の idempotency key は **24 時間**で失効する。Stripe 側の送金は成功したが
+DB 更新だけが失敗した場合、24 時間以内の再実行は同一結果になるが、それ以降は
+二重送金になり得る。管理者が `retry` する前には、Stripe ダッシュボードで対象取引の
+Transfer / Payout が既に存在しないか確認する。
+
+同じ理由で、**Stripe 側で失敗した送金も 24 時間は同じ idempotency key で同じエラーが
+返る**（Stripe は成功・失敗を問わずレスポンスを保存する）。5xx / タイムアウトで失敗した
+直後に `retry` しても、原因が直っていなければ同じエラーが返るだけなので、
+`payout_error` を確認して原因を直し、時間をおいて（または Stripe ダッシュボードで
+状態を確認してから）再実行する。
+
+また `charge.dispute.funds_reinstated` は購読していない。won 直後の再送金が
+残高不足で失敗することがあるため、`payout_error` を確認し、時間をおいて再実行する。
 
 ## 切り分け
 

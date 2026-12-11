@@ -27,5 +27,17 @@ RSpec.describe StripePayment do
 
       expect(described_class.payout_attention).to be_empty
     end
+
+    it "送金済みの支払いはフラグが残っていても抽出しない" do
+      create_payment(status: "transfered", payout_blocked_at: Time.current)
+
+      expect(described_class.payout_attention).to be_empty
+    end
+
+    it "キャンセル済みの支払いも抽出しない" do
+      create_payment(status: "canceled", payout_failed_at: Time.current)
+
+      expect(described_class.payout_attention).to be_empty
+    end
   end
 end
