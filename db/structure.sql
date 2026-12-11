@@ -1636,6 +1636,10 @@ CREATE TABLE `stripe_payments` (
   `dispute_amount_cents` int(11) DEFAULT NULL,
   `dispute_reason` varchar(255) DEFAULT NULL,
   `refunded_at` datetime(6) DEFAULT NULL,
+  `payout_blocked_at` datetime(6) DEFAULT NULL,
+  `payout_blocked_reason` varchar(255) DEFAULT NULL,
+  `payout_failed_at` datetime(6) DEFAULT NULL,
+  `payout_error` varchar(255) DEFAULT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB AUTO_INCREMENT=4 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_uca1400_ai_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -1898,6 +1902,7 @@ CREATE TABLE `wallets` (
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
 INSERT INTO `schema_migrations` (version) VALUES
+('20261212000000'),
 ('20261210030200'),
 ('20261210030100'),
 ('20261210030000'),

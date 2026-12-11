@@ -176,10 +176,89 @@ RSpec.describe "StripeWebhooks", type: :request do
     end
   end
 
-  def create_stripe_payment(stripe_charge_id:)
+  # Issue #175: 差し止め → 勝訴 → ジョブ実行までを署名付き webhook で通しで確認する。
+  describe "charge.dispute.closed 後の送金再開" do
+    let(:transaction) { double(id: 42, community_id: 1, listing_author_id: "seller_175") }
+    let(:accounts_api) { double("stripe_accounts") }
+    let(:report) { double("StripeService::Report").as_null_object }
+
+    before do
+      allow(Transaction).to receive(:find).with(42).and_return(transaction)
+      allow(StripeService::API::API).to receive(:accounts).and_return(accounts_api)
+      allow(accounts_api).to receive(:get)
+        .and_return(Result::Success.new({ stripe_seller_id: "acct_seller_175" }))
+      allow(StripeService::API::StripeAPIWrapper).to receive(:charges_mode).and_return(:separate)
+      allow(StripeService::Report).to receive(:new).and_return(report)
+    end
+
+    def dispute_closed_payload(status:, event_id: "evt_175_won", charge: "ch_175_e2e")
+      event_payload(
+        id: event_id,
+        type: "charge.dispute.closed",
+        object: {
+          id: "dp_175",
+          object: "dispute",
+          charge: charge,
+          amount: 1200,
+          reason: "fraudulent",
+          status: status,
+          created: Time.current.to_i
+        }
+      )
+    end
+
+    it "won で送金が1回だけ再開され、再送やジョブ再実行でも二重送金しない" do
+      payment = create_stripe_payment(stripe_charge_id: "ch_175_e2e", transaction_id: 42)
+      payment.update!(
+        dispute_status: "under_review",
+        disputed_at: 1.day.ago,
+        payout_blocked_at: Time.current,
+        payout_blocked_reason: "チャージバック対応中（under_review）のため送金を中止しました"
+      )
+      allow(StripeService::API::StripeAPIWrapper).to receive(:perform_transfer)
+        .and_return(double(id: "tr_175_e2e"))
+
+      signed_post(dispute_closed_payload(status: "won"))
+      expect(response).to have_http_status(:ok)
+      expect(Delayed::Job.count).to eq(1)
+
+      process_jobs
+      expect(StripeService::API::StripeAPIWrapper).to have_received(:perform_transfer).once
+      expect(payment.reload.status).to eq("transfered")
+
+      # 同じイベントの再送
+      signed_post(dispute_closed_payload(status: "won"))
+      expect(response).to have_http_status(:ok)
+      expect(Delayed::Job.count).to eq(0)
+
+      # 別 ID の closed won が遅れて届いても再投入しない
+      signed_post(dispute_closed_payload(status: "won", event_id: "evt_175_won_late"))
+      expect(response).to have_http_status(:ok)
+      expect(Delayed::Job.count).to eq(0)
+
+      # ジョブを手で再実行しても二重送金しない
+      Delayed::Job.enqueue(StripePayoutJob.new(42, 1), priority: 9)
+      process_jobs
+      expect(StripeService::API::StripeAPIWrapper).to have_received(:perform_transfer).once
+    end
+
+    it "lost では送金を再開しない" do
+      payment = create_stripe_payment(stripe_charge_id: "ch_175_lost", transaction_id: 42)
+      payment.update!(dispute_status: "under_review", payout_blocked_at: Time.current)
+
+      signed_post(dispute_closed_payload(status: "lost", event_id: "evt_175_lost", charge: "ch_175_lost"))
+
+      expect(response).to have_http_status(:ok)
+      expect(Delayed::Job.count).to eq(0)
+      expect(payment.reload.dispute_status).to eq("lost")
+      expect(payment.payout_blocked_at).to be_present
+    end
+  end
+
+  def create_stripe_payment(stripe_charge_id:, transaction_id: 1)
     StripePayment.create!(
       community_id: 1,
-      transaction_id: 1,
+      transaction_id: transaction_id,
       payer_id: "buyer_id",
       receiver_id: "seller_id",
       status: "paid",

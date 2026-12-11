@@ -29,6 +29,10 @@
 #  dispute_amount_cents                :integer
 #  dispute_reason                      :string(255)
 #  refunded_at                         :datetime
+#  payout_blocked_at                   :datetime
+#  payout_blocked_reason               :string(255)
+#  payout_failed_at                    :datetime
+#  payout_error                        :string(255)
 #
 
 class StripePayment < ApplicationRecord
@@ -46,12 +50,19 @@ class StripePayment < ApplicationRecord
   STATUSES = %w(pending paid canceled transfered)
   # チャージバックがこの決着なら送金してよい（won = 勝訴、warning_closed = 警告で終了）
   RESOLVED_DISPUTE_STATUSES = %w[won warning_closed].freeze
+  # 送金が完了しているか、または完了扱いで再送金してはいけないステータス
+  PAYOUT_FINISHED_STATUSES = %w[transfered canceled].freeze
   PAYMENT_INTENT_SUCCESS = 'success'.freeze
   PAYMENT_INTENT_REQUIRES_ACTION = 'requires_action'.freeze
   PAYMENT_INTENT_REQUIRES_CAPTURE = 'requires_capture'.freeze
   PAYMENT_INTENT_INVALID = 'invalid'.freeze
   PAYMENT_INTENT_CANCELED = 'canceled'.freeze
   PAYMENT_INTENT_FAILED = 'failed'.freeze
+
+  # 送金が差し止め・失敗したままの支払い（管理者の確認・再実行対象）。
+  scope :payout_attention, -> {
+    where.not(payout_blocked_at: nil).or(where.not(payout_failed_at: nil))
+  }
 
   def intent?
     stripe_payment_intent_id.present?

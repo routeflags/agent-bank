@@ -48,4 +48,134 @@ RSpec.describe StripeService::WebhookHandler do
     expect(record.reload.status).to eq("processed")
     expect(record.attempts).to eq(1)
   end
+
+  # Issue #175: 勝訴したチャージバックの後、実際に差し止めていた送金だけを
+  # 1回だけ再開する。
+  describe "charge.dispute.closed による送金の再開" do
+    def create_payment(overrides = {})
+      FactoryBot.create(
+        :stripe_payment,
+        {
+          community_id: 1,
+          transaction_id: 42,
+          status: "paid",
+          currency: "JPY",
+          stripe_charge_id: "ch_175",
+          dispute_status: "under_review",
+          disputed_at: 1.day.ago,
+          payout_blocked_at: Time.current,
+          payout_blocked_reason: "チャージバック対応中（under_review）のため送金を中止しました"
+        }.merge(overrides)
+      )
+    end
+
+    def dispute_event(type:, status:, event_id: "evt_175_closed", charge: "ch_175")
+      event(
+        id: event_id,
+        type: type,
+        object: {
+          id: "dp_175",
+          object: "dispute",
+          charge: charge,
+          amount: 1200,
+          reason: "fraudulent",
+          status: status,
+          created: Time.current.to_i
+        }
+      )
+    end
+
+    def enqueued_payouts
+      Delayed::Job.order(:id).map(&:payload_object).select { |job| job.is_a?(StripePayoutJob) }
+    end
+
+    it "won なら差し止めを解除してジョブを1件積む" do
+      payment = create_payment
+
+      expect { described_class.handle(dispute_event(type: "charge.dispute.closed", status: "won")) }
+        .to change { Delayed::Job.count }.by(1)
+
+      payment.reload
+      expect(payment.dispute_status).to eq("won")
+      expect(payment.payout_blocked_at).to be_nil
+      expect(payment.payout_blocked_reason).to be_nil
+
+      job = enqueued_payouts.first
+      expect(job.transaction_id).to eq(42)
+      expect(job.community_id).to eq(1)
+    end
+
+    it "warning_closed でも差し止めを解除してジョブを積む" do
+      payment = create_payment
+
+      expect { described_class.handle(dispute_event(type: "charge.dispute.closed", status: "warning_closed")) }
+        .to change { Delayed::Job.count }.by(1)
+
+      expect(payment.reload.dispute_status).to eq("warning_closed")
+      expect(payment.payout_blocked_at).to be_nil
+    end
+
+    it "lost では再開しない" do
+      payment = create_payment
+
+      expect { described_class.handle(dispute_event(type: "charge.dispute.closed", status: "lost")) }
+        .not_to(change { Delayed::Job.count })
+
+      payment.reload
+      expect(payment.dispute_status).to eq("lost")
+      expect(payment.payout_blocked_at).to be_present
+    end
+
+    it "実際に差し止めていなければ再開しない（予定より早い送金を防ぐ）" do
+      create_payment(payout_blocked_at: nil, payout_blocked_reason: nil)
+
+      expect { described_class.handle(dispute_event(type: "charge.dispute.closed", status: "won")) }
+        .not_to(change { Delayed::Job.count })
+    end
+
+    it "送金済みなら再開しない" do
+      create_payment(status: "transfered", stripe_transfer_id: "tr_done")
+
+      expect { described_class.handle(dispute_event(type: "charge.dispute.closed", status: "won")) }
+        .not_to(change { Delayed::Job.count })
+    end
+
+    it "返金済みなら再開しない" do
+      create_payment(refunded_at: Time.current)
+
+      expect { described_class.handle(dispute_event(type: "charge.dispute.closed", status: "won")) }
+        .not_to(change { Delayed::Job.count })
+    end
+
+    it "キャンセル済みなら再開しない" do
+      create_payment(status: "canceled")
+
+      expect { described_class.handle(dispute_event(type: "charge.dispute.closed", status: "won")) }
+        .not_to(change { Delayed::Job.count })
+    end
+
+    it "同じイベントの再送では二重に積まない" do
+      create_payment
+      e = dispute_event(type: "charge.dispute.closed", status: "won")
+
+      described_class.handle(e)
+      expect { described_class.handle(e) }.not_to(change { Delayed::Job.count })
+    end
+
+    it "別の closed イベントが重なっても二重に積まない" do
+      create_payment
+
+      described_class.handle(dispute_event(type: "charge.dispute.closed", status: "won", event_id: "evt_175_a"))
+      expect do
+        described_class.handle(dispute_event(type: "charge.dispute.closed", status: "won", event_id: "evt_175_b"))
+      end.not_to(change { Delayed::Job.count })
+    end
+
+    it "dispute.created では再開しない" do
+      create_payment
+
+      expect { described_class.handle(dispute_event(type: "charge.dispute.created", status: "won")) }
+        .not_to(change { Delayed::Job.count })
+    end
+  end
 end
