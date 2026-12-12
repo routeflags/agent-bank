@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="<%= I18n.locale %>">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><%= t("lamprey.stripe_checkout_return.success_title") %></title>
+  <style>
+    body { font-family: sans-serif; max-width: 640px; margin: 48px auto; padding: 0 16px; line-height: 1.7; }
+    .card { border: 1px solid #ddd; border-radius: 12px; padding: 24px; }
+    .done { color: #1b5e20; font-weight: bold; }
+    .pending { background: #fff8e1; border: 1px solid #f0c36d; border-radius: 8px; padding: 12px 16px; }
+    .actions { margin-top: 20px; }
+    .actions a { display: inline-block; margin-right: 12px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1><%= t("lamprey.stripe_checkout_return.success_title") %></h1>
+    <p><%= t("lamprey.stripe_checkout_return.success_body") %></p>
+
+    <% if @settled %>
+      <p class="done"><%= t("lamprey.stripe_checkout_return.paid_note") %></p>
+    <% else %>
+      <p class="pending"><%= t("lamprey.stripe_checkout_return.pending_note") %></p>
+    <% end %>
+
+    <% if @amount_cents.present? %>
+      <p><%= t("lamprey.stripe_checkout_return.amount_label",
+               amount: number_with_delimiter(@amount_cents.to_i)) %></p>
+    <% end %>
+
+    <div class="actions">
+      <% if @current_user %>
+        <a href="<%= person_path(username: @current_user.username) %>"><%= t("lamprey.stripe_checkout_return.back_to_mypage") %></a>
+      <% end %>
+      <a href="/<%= I18n.locale %>/"><%= t("lamprey.stripe_checkout_return.back_to_top") %></a>
+    </div>
+  </div>
+</body>
+</html>

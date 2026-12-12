@@ -1,21 +1,19 @@
 # frozen_string_literal: true
 
-# Wallet top-up API controller (Issue #34, #43 Freemius一本化, #46 固定額プリペイド).
+# Wallet top-up API controller (Issue #34, #46, #178).
 #
-# Two paths (no arbitrary-amount Freemius checkout exists):
-#   1. Fixed prepaid (production): POST with `plan_id` → hosted Checkout URL.
-#      Credit amount comes solely from `FREEMIUS_TOPUP_PLAN_MAP`
-#      (see FreemiusTopupPlans). Webhook credits `Wallet#topup!`.
-#   2. Dev pseudo (development only): POST with `amount_cents` → dev_pi_* intent,
-#      then POST /confirm credits the wallet. Kept for local verification.
+# チャージの経路（Issue #178 で Freemius 固定額から Stripe Checkout へ置換）:
+#   1. 任意額（Stripe）: POST with `amount_cents` (100円〜10,000円) →
+#      Stripe Checkout のホスト画面 URL を返す。確定は Webhook
+#      (`checkout.session.completed`) が行い、`Wallet#topup!` で冪等に加算する。
+#   2. Dev pseudo（development のみ、かつ Stripe 未設定のとき）:
+#      POST with `amount_cents` → dev_pi_* の擬似 PaymentIntent、
+#      続く POST /confirm で加算する。Stripe キーなしでローカル検証するため。
 #
-# Arbitrary `amount_cents` in non-dev is rejected with 422 (Issue #46).
-# Freemius hosted checkout does not support arbitrary amounts (plan-based only).
-# Stripe paths were removed per owner policy (Freemius only). Sharetribe core
-# Stripe settings (PaymentSettings etc.) are left untouched.
+# Freemius の固定額プラン経路（plan_id）は廃止した（Issue #178）。
+# Freemius Webhook 自体の撤去は #180 の範囲。
 #
-# Dev amount validation: 100円〜10,000円 (100–10,000 cents).
-# Fixed prepaid credit validation: FreemiusTopupPlans (100〜100,000 yen).
+# 金額は JPY の「円」単位（ゼロ小数通貨）で、Stripe の `amount` と 1:1。
 #
 module API
   module V1
@@ -24,8 +22,10 @@ module API
 
       api_requires_scope :read
 
-      MIN_TOPUP_CENTS = 100
-      MAX_TOPUP_CENTS = 10_000
+      Checkout = StripeService::WalletCheckout
+
+      MIN_TOPUP_CENTS = Checkout::MIN_AMOUNT_CENTS
+      MAX_TOPUP_CENTS = Checkout::MAX_AMOUNT_CENTS
 
       # GET /api/v1/wallet_topup/balance
       #
@@ -42,43 +42,62 @@ module API
 
       # GET /api/v1/wallet_topup/status
       #
-      # Returns whether wallet top-up is currently available and why.
-      # The frontend uses this to keep the top-up button label in sync
-      # with the actual payment configuration (Issue #34, #43, #46):
-      #   * development → dev_mode pseudo-payment (amount_cents, no plan_id)
-      #   * fixed prepaid (any env with Freemius + FX rate + TOPUP_MAP) →
-      #     topup_enabled: true with denominations (plan_id / USD / JPY).
-      #   * otherwise → topup_enabled: false with reason payment_unconfigured.
-      # The payload mirrors #create so the button state always matches
-      # what a top-up attempt would do.
+      # チャージが可能かどうかと、その理由を返す（ボタンの活性に使う）。
+      # Issue #178 で Stripe 前提に変更し、Freemius の固定プラン一覧は
+      # 返さない（`denominations` は常に空配列、クライアントは任意額モード）。
       def status
         render json: topup_status_payload
       end
 
       # POST /api/v1/wallet_topup
       #
-      # Fixed prepaid (Issue #46): accepts `plan_id`, returns a hosted
-      # Checkout URL. Arbitrary `amount_cents` is rejected with 422 in
-      # non-dev (Freemius has no arbitrary-amount checkout; Stripe is not
-      # used per owner policy). Dev pseudo top-up (`amount_cents` →
-      # dev_pi_* intent) is kept for local verification.
-      # See documents/guides/freemius_production_setup.md.
+      # 任意額の Stripe Checkout を作る。応答はホスト画面の URL。
+      # 旧クライアントが plan_id だけを送ってきた場合は廃止を明示する
+      # （黙って金額 0 で処理しない）。
       def create
-        plan_id = params[:plan_id].to_s.strip
-        return create_fixed_prepaid(plan_id) if plan_id.present?
+        return render_plan_removed if legacy_plan_request?
+        return create_dev_pseudo if dev_mode_topup?
 
-        # No plan_id: legacy dev pseudo path (development only) or 422.
-        # Any `amount_cents` outside dev is an arbitrary-amount request,
-        # which Freemius cannot fulfil → 422 (not 503: it is a client
-        # input problem, not a transient misconfiguration).
-        if dev_mode_topup?
-          return create_dev_pseudo
-        end
+        result = Checkout.new(
+          person: current_user,
+          community: current_user.community,
+          amount_cents: params[:amount_cents],
+          success_url: success_return_url,
+          cancel_url: cancel_return_url
+        ).create!
 
         render json: {
-          error: "チャージ金額は固定額プランから選択してください",
-          error_type: "plan_id_required"
-        }, status: :unprocessable_entity
+          checkout_url: result.checkout_url,
+          session_id: result.session_id,
+          cancel_url: cancel_return_url,
+          amount_cents: result.attempt.amount_cents.to_i,
+          currency: Checkout::CURRENCY,
+          provider: "stripe"
+        }
+      rescue Checkout::InvalidAmount => e
+        render json: { error: e.message, error_type: "invalid_amount" },
+               status: :unprocessable_entity
+      rescue Checkout::AmountOutOfRange => e
+        render json: { error: e.message, error_type: "amount_out_of_range" },
+               status: :unprocessable_entity
+      rescue Checkout::NotConfigured => e
+        render json: {
+          error: e.message,
+          error_type: "payment_unconfigured",
+          reason: "stripe_not_configured"
+        }, status: :service_unavailable
+      rescue Checkout::InvalidCurrency => e
+        # 移行漏れ（USD ウォレットが残っている）。クライアントの問題ではない。
+        Rails.logger.error("[WalletTopup] currency mismatch: #{e.message}")
+        render json: {
+          error: "このウォレットではチャージできません。サポートにお問い合わせください",
+          error_type: "wallet_currency_mismatch"
+        }, status: :service_unavailable
+      rescue Checkout::CreateFailed
+        render json: {
+          error: "決済ページの作成に失敗しました。時間をおいて再度お試しください",
+          error_type: "checkout_failed"
+        }, status: :bad_gateway
       end
 
       # POST /api/v1/wallet_topup/confirm
@@ -92,12 +111,18 @@ module API
           return render json: { error: "payment_intent_id は必須です" }, status: :bad_request
         end
 
-        # デバッグ用擬似 PaymentIntent（開発用）の場合のみ受理する。
         if dev_intent?(intent_id)
-          return confirm_dev_topup(intent_id)
+          # 擬似決済は development のみ。テスト・本番では一切受け付けない。
+          # base64 の擬似 ID はクライアント側で作れるため、環境で塞ぐ。
+          return confirm_dev_topup(intent_id) if Rails.env.development?
+
+          return render json: {
+            error: "この環境では擬似決済を利用できません",
+            error_type: "confirm_unsupported"
+          }, status: :unprocessable_entity
         end
 
-        # Freemius/Stripe の confirm 経路は提供しない（Issue #43）。
+        # Stripe の確定は Webhook が行う。クライアントからは確定できない。
         render json: {
           error: "この環境では決済の確定は利用できません",
           error_type: "confirm_unsupported"
@@ -105,6 +130,18 @@ module API
       end
 
       private
+
+      # Freemius の固定額プラン（plan_id）だけを送っている旧クライアント。
+      def legacy_plan_request?
+        params[:plan_id].present? && params[:amount_cents].blank?
+      end
+
+      def render_plan_removed
+        render json: {
+          error: "固定額プランは廃止されました。金額（100円〜10,000円）を指定してください",
+          error_type: "plan_id_removed"
+        }, status: :unprocessable_entity
+      end
 
       # Validates the topup amount is within the allowed range.
       #
@@ -122,193 +159,77 @@ module API
         current_user.find_or_create_wallet!(community: current_user.community)
       end
 
-      # Fixed prepaid checkout for a denomination plan (Issue #46).
+      # チャージ可否のペイロード。
       #
-      # @param plan_id [String] validated denomination plan ID
-      def create_fixed_prepaid(plan_id)
-        credit_jpy = FreemiusTopupPlans.credit_for_plan(plan_id)
-        if credit_jpy.nil?
-          return render json: {
-            error: "指定されたプランは利用できません",
-            error_type: "invalid_plan"
-          }, status: :unprocessable_entity
-        end
-
-        unless FreemiusClient.configured?
-          Rails.logger.warn("[WalletTopup] Freemius unconfigured for fixed prepaid plan=#{plan_id}")
-          return render json: {
-            error: "決済が未設定のため、現在チャージできません",
-            error_type: "payment_unconfigured",
-            reason: "freemius_not_configured"
-          }, status: :service_unavailable
-        end
-
-        unless FreemiusPricing.configured?
-          Rails.logger.warn("[WalletTopup] FX rate unconfigured (#{FreemiusPricing::RATE_ENV_VAR} missing)")
-          return render json: {
-            error: "決済設定が不足しているため、現在チャージできません",
-            error_type: "payment_unconfigured",
-            reason: "fx_rate_unconfigured"
-          }, status: :service_unavailable
-        end
-
-        unless FreemiusTopupPlans.configured?
-          Rails.logger.warn("[WalletTopup] Topup plans unconfigured: #{FreemiusTopupPlans.validation_errors.first}")
-          return render json: {
-            error: "決済設定が不足しているため、現在チャージできません",
-            error_type: "payment_unconfigured",
-            reason: "topup_plans_unconfigured"
-          }, status: :service_unavailable
-        end
-
-        # Hosted checkout is plan-based; the true charge is the Dashboard
-        # plan price (USD). The yen credit comes solely from the map.
-        # Issue #53: warn-only reverse-margin check (converted >= expected).
-        # Normal margin (e.g. 600 yen vs $5.00) stays silent.
-        # cancel_url (back button) returns to the site root; success redirect
-        # is the Dashboard global (`GET /freemius/return`).
-        amounts = FreemiusPricing.amounts_for_jpy(credit_jpy)
-        FreemiusPricing.check_plan_price(plan_id, amounts[:amount_usd_cents])
-        cancel_url = checkout_cancel_url_for_topup
-        checkout_url = FreemiusClient.build_hosted_checkout_url(
-          plan_id: plan_id,
-          user_email: buyer_email_for_checkout,
-          cancel_url: cancel_url
-        )
-
-        render json: {
-          checkout_url: checkout_url,
-          cancel_url: cancel_url,
-          plan_id: plan_id,
-          amount_cents: credit_jpy,
-          credit_jpy: credit_jpy,
-          amount_usd_cents: amounts[:amount_usd_cents],
-          currency: amounts[:currency],
-          fx_rate: amounts[:fx_rate],
-          provider: "freemius"
-        }
-      rescue FreemiusPricing::RateMissingError => e
-        Rails.logger.error("[WalletTopup] FX rate missing: #{e.message}")
-        render json: {
-          error: "決済設定が不足しているため、現在チャージできません",
-          error_type: "payment_unconfigured",
-          reason: "fx_rate_unconfigured"
-        }, status: :service_unavailable
-      rescue FreemiusClient::ApiError => e
-        Rails.logger.error("[WalletTopup] Freemius error building checkout: #{e.message}")
-        render json: {
-          error: "決済ページの作成に失敗しました",
-          error_type: "checkout_failed"
-        }, status: :bad_gateway
-      end
-
-      # Legacy dev pseudo intent (development only, no plan_id).
-      def create_dev_pseudo
-        amount_cents = params[:amount_cents].to_i
-
-        unless valid_topup_amount?(amount_cents)
-          return render json: {
-            error: "金額は#{MIN_TOPUP_CENTS / 100}円〜#{MAX_TOPUP_CENTS / 100}円の間で指定してください"
-          }, status: :unprocessable_entity
-        end
-
-        wallet = find_or_create_wallet!
-
-        # 開発環境では実カード決済の代わりにデバッグ用の擬似 PaymentIntent を
-        # 返す（ローカル開発でチャージ動作を検証するため。開発用経路は残す）。
-        render json: {
-          client_secret: dev_secret_for(amount_cents, wallet),
-          payment_intent_id: dev_intent_id_for(amount_cents, wallet),
-          amount_cents: amount_cents,
-          dev_mode: true
-        }
-      end
-
-      # Builds the top-up availability payload (see #status).
-      # Mirrors #create so the button state always matches
-      # what a top-up attempt would do.
+      # `denominations` は常に空配列（固定額プラン廃止）。クライアントはこの
+      # 空配列を見て任意額モードになる。
       def topup_status_payload
-        fixed_available = FreemiusClient.configured? &&
-                          FreemiusPricing.configured? &&
-                          FreemiusTopupPlans.configured?
-        denominations = fixed_available ? FreemiusTopupPlans.available_denominations : []
-        fx_rate = FreemiusPricing.configured? ? FreemiusPricing.rate : nil
+        configured = stripe_configured?
+        dev = dev_mode_topup?
+        enabled = dev || configured
 
-        if dev_mode_topup?
-          {
-            topup_enabled: true,
-            dev_mode: true,
-            provider: "dev",
-            reason: nil,
-            fixed_prepaid_available: fixed_available,
-            denominations: denominations,
-            currency: FreemiusPricing::CURRENCY,
-            fx_rate: fx_rate
-          }
-        elsif fixed_available
-          {
-            topup_enabled: true,
-            dev_mode: false,
-            provider: "freemius",
-            reason: nil,
-            denominations: denominations,
-            currency: FreemiusPricing::CURRENCY,
-            fx_rate: fx_rate
-          }
-        else
-          {
-            topup_enabled: false,
-            dev_mode: false,
-            provider: nil,
-            reason: "payment_unconfigured",
-            denominations: [],
-            currency: FreemiusPricing::CURRENCY,
-            fx_rate: fx_rate
-          }
-        end
+        {
+          topup_enabled: enabled,
+          dev_mode: dev,
+          provider: provider_for(dev: dev, configured: configured),
+          reason: enabled ? nil : "payment_unconfigured",
+          min_amount_cents: MIN_TOPUP_CENTS,
+          max_amount_cents: MAX_TOPUP_CENTS,
+          currency: Checkout::CURRENCY,
+          denominations: [],
+          fixed_prepaid_available: false
+        }
       end
 
-      # Hosted checkout の back ボタン（`cancel_url`）はサイト基点に戻す
-      # （wallet は出品に紐付かないため）。
+      def provider_for(dev:, configured:)
+        return "dev" if dev
+
+        configured ? "stripe" : nil
+      end
+
+      # 管理画面の Stripe 設定（キー）が投入されているか。
+      def stripe_configured?
+        Checkout.configured?(current_user.community)
+      rescue StandardError => e
+        Rails.logger.warn("[WalletTopup] stripe_configured? failed: #{e.class}: #{e.message}")
+        false
+      end
+
+      # Checkout からの戻り先。locale は `lang` で指定（既定は ja）。
+      # Sharetribe の locale リダイレクトと衝突しないよう `lang` を使う。
+      # `{CHECKOUT_SESSION_ID}` は Stripe が置換するリテラルなので、URL エンコード
+      # せずに文字列連結で組み立てる（
+      # https://stripe.com/docs/payments/checkout/custom-success-page ）。
       #
       # @return [String] absolute URL
-      def checkout_cancel_url_for_topup
-        "#{request.base_url}/"
-      rescue StandardError
-        request.base_url.to_s
+      def success_return_url
+        "#{request.base_url}/stripe/checkout/success" \
+          "?session_id={CHECKOUT_SESSION_ID}&lang=#{return_lang}"
       end
 
-      # Hosted checkout の user_email prefill 用。Person は emails テーブル
-      # 経由（confirmed 優先）のため valid_email を使う。取得できなくても
-      # checkout 自体は継続できるので nil を許容する。
-      def buyer_email_for_checkout
-        return nil unless current_user.respond_to?(:valid_email)
-
-        email = current_user.valid_email
-        email.to_s.strip.presence
-      rescue StandardError
-        nil
-      end
-
-      # ── デバッグ用擬似決済（開発環境のローカル動作。Issue #43 で残す） ──
+      # キャンセル（Checkout の戻るボタン・離脱）時の戻り先。
       #
-      # 開発環境では実カード決済の代わりに Base64 エンコードした擬似 PaymentIntent を
-      # 発行し、confirm 時に Wallet#topup! で直接チャージする。
+      # @return [String] absolute URL
+      def cancel_return_url
+        "#{request.base_url}/stripe/checkout/cancel?lang=#{return_lang}"
+      end
+
+      def return_lang
+        lang = params[:lang].to_s
+        %w[ja en].include?(lang) ? lang : "ja"
+      end
+
+      # ── デバッグ用擬似決済（開発環境のローカル動作。Issue #43 で追加） ──
+      #
+      # 開発環境で Stripe キーが未投入のときだけ、Base64 エンコードした擬似
+      # PaymentIntent を発行し、confirm 時に `Wallet#topup!` で直接チャージする。
       # これにより決済アカウントなしでもチャージ動作を検証できる。
-
-      # 擬似決済を有効にするか。
-      #
-      # 実際の Freemius 設定（product / Bearer / レート / 額面 MAP）が揃っている場合は、
-      # 開発環境でも本物の hosted Checkout を使う。揃っていないときだけ擬似決済に落ちる。
-      #
-      # 以前は `Rails.env.development?` だけで判定していたため、キーを投入しても
-      # ローカルでは必ず擬似決済になり、実決済のデバッグができなかった。
-      # テスト環境では常に false（spec が明示的に stub した場合のみ本物の経路を検証できる）。
+      # Stripe が設定済みなら開発環境でも本物の Checkout を使う。
+      # テスト環境では常に false（spec が明示的に stub した場合のみ本物の経路を
+      # 検証できる）。
       def dev_mode_topup?
         return false unless Rails.env.development?
-        return false if FreemiusClient.configured? &&
-                        FreemiusPricing.configured? &&
-                        FreemiusTopupPlans.configured?
+        return false if stripe_configured?
 
         true
       end
@@ -334,7 +255,32 @@ module API
         intent_id.to_s.start_with?("dev_pi_")
       end
 
-      # 擬似決済を確定し、ウォレットをチャージする
+      # 擬似意図を発行する（開発環境限定）。
+      def create_dev_pseudo
+        raw = params[:amount_cents].to_s.strip
+
+        unless raw.match?(/\A\d+\z/) && valid_topup_amount?(raw.to_i)
+          return render json: {
+            error: "金額は#{MIN_TOPUP_CENTS}円〜#{MAX_TOPUP_CENTS}円の間で指定してください",
+            error_type: "amount_out_of_range"
+          }, status: :unprocessable_entity
+        end
+
+        amount_cents = raw.to_i
+        wallet = find_or_create_wallet!
+
+        render json: {
+          client_secret: dev_secret_for(amount_cents, wallet),
+          payment_intent_id: dev_intent_id_for(amount_cents, wallet),
+          amount_cents: amount_cents,
+          dev_mode: true
+        }
+      end
+
+      # 擬似決済を確定し、ウォレットをチャージする。
+      #
+      # development 限定（呼び出し側で担保）。他人のウォレットや範囲外の金額を
+      # 含む改ざんされた擬似 ID はここで拒否する。
       def confirm_dev_topup(intent_id)
         encoded = intent_id.delete_prefix("dev_pi_")
         payload = JSON.parse(Base64.urlsafe_decode64(encoded))
@@ -348,8 +294,21 @@ module API
           return render json: { error: "ウォレットが見つかりません" }, status: :not_found
         end
 
+        # 擬似 ID はクライアントで組み立てられるため、所有者を確認する。
+        unless wallet.person_id == current_user.id
+          return render json: { error: "認証されていません" }, status: :forbidden
+        end
+
+        amount = payload["amt"].to_i
+        unless valid_topup_amount?(amount)
+          return render json: {
+            error: "金額は#{MIN_TOPUP_CENTS}円〜#{MAX_TOPUP_CENTS}円の間で指定してください",
+            error_type: "amount_out_of_range"
+          }, status: :unprocessable_entity
+        end
+
         # Idempotent credit with row lock (see Wallet#topup!).
-        credited = wallet.topup!(payload["amt"], stripe_payment_id: intent_id)
+        credited = wallet.topup!(amount, stripe_payment_id: intent_id)
 
         if credited.nil?
           return render json: {
@@ -363,7 +322,7 @@ module API
         render json: {
           status: "ok",
           balance_cents: wallet.reload.balance_cents.to_f,
-          amount_credited: payload["amt"],
+          amount_credited: amount,
           dev_mode: true
         }
       rescue ArgumentError, JSON::ParserError => e

@@ -2506,6 +2506,17 @@ ja:
       back_to_top: "トップへ戻る"
       back_to_mypage: "マイページへ戻る"
       wallet_delay_note: "残高の反映まで数秒かかることがあります。"
+    stripe_checkout_return:
+      success_title: "チャージが完了しました"
+      success_body: "お支払いを受け付けました。"
+      paid_note: "ウォレット残高に反映されました。"
+      pending_note: "残高への反映には数秒かかる場合があります。しばらくしてからマイページをご確認ください。"
+      amount_label: "チャージ額: %{amount}円"
+      cancel_title: "決済をキャンセルしました"
+      cancel_body: "チャージは行われていません。"
+      cancel_note: "もう一度チャージする場合は、マイページの「クレジットを追加」からやり直してください。"
+      back_to_mypage: "マイページへ戻る"
+      back_to_top: "トップへ戻る"
     homepage:
       hero_heading: "楽市楽問 — AIペルソナのマーケットプレイス"
       search_placeholder: "ペルソナ、キーワードを検索…"

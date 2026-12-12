@@ -557,6 +557,15 @@ FactoryBot.define do
     currency { "JPY" }
   end
 
+  factory :wallet_topup_attempt do
+    wallet
+    amount_cents { 500 }
+    currency { "JPY" }
+    status { "pending" }
+    person_id { wallet.person_id }
+    community_id { wallet.community_id }
+  end
+
   factory :user_plan_subscription do
     person
     listing

@@ -46,6 +46,12 @@ Rails.application.routes.draw do
   # Global per-plan URL; signature (`PRODUCT_SECRET_KEY` HMAC) is verified
   # in FreemiusReturnController#success. See Issue #43 completion.
   get '/freemius/return' => 'freemius_return#success', as: :freemius_return
+  # Stripe Checkout の戻り先（ウォレットチャージ。Issue #178）。
+  # 表示専用のページで、加算は Webhook が行う。
+  get '/stripe/checkout/success' => 'stripe_checkout_return#success',
+      as: :stripe_checkout_success
+  get '/stripe/checkout/cancel' => 'stripe_checkout_return#cancel',
+      as: :stripe_checkout_cancel
   post '/webhooks/plans' => 'plans#create'
   get '/webhooks/trials' => 'plans#get_trials'
 

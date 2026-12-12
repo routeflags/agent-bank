@@ -5,6 +5,14 @@ module StripeService
       API_2019_12_03 = '2019-12-03'.freeze
       API_2019_02_19 = '2019-02-19'.freeze
 
+      # Checkout Session だけはリクエスト単位で新しい API バージョンを使う
+      # （Issue #178）。グローバルの `Stripe.api_version` は 2019-12-03 に固定
+      # されており、そのバージョンでは `line_items[].price_data`
+      # （2020-03-02 以降のパラメータ）が使えない。ウォレットチャージの
+      # Checkout だけ現行形式で作り、他の API（destination charge / 返金 /
+      # 送金）の挙動は変えない。
+      CHECKOUT_API_VERSION = '2024-06-20'.freeze
+
       # Lamprey は日本市場向けなので、出品者アカウントの国は日本に固定する。
       # 国はアカウント作成後に変更できないため、画面で選ばせない。
       EXPRESS_ACCOUNT_COUNTRY = 'JP'.freeze
@@ -33,16 +41,22 @@ module StripeService
 
         # This method should be used for all actions that require setting correct
         # Merchant details for the Stripe gem
+        #
+        # Issue #178: 例外時にグローバルの `Stripe.api_key` を復号済みのまま
+        # 残さないよう、必ず ensure で戻す（Checkout 作成の失敗は正常な分岐
+        # として発生しうる）。決済設定の行が無い場合は何もしない。
         def with_stripe_payment_config(community, &block)
           @@mutex.synchronize {
             payment_settings = payment_settings_for(community)
+            return nil if payment_settings.nil?
+
             configure_payment_for(payment_settings)
 
-            return_value = block.call(payment_settings)
-
-            reset_configurations
-
-            return return_value
+            begin
+              block.call(payment_settings)
+            ensure
+              reset_configurations
+            end
           }
         end
 
@@ -284,6 +298,48 @@ module StripeService
               description: description,
               metadata: metadata
             )
+          end
+        end
+
+        # Stripe Checkout Session を作る（Issue #178）。
+        #
+        # ウォレットの任意額チャージは Checkout のホスト画面（カード・3DS 対応）
+        # で決済し、確定は Webhook (`checkout.session.completed`) で受ける。
+        # 金額は JPY の「円」単位（ゼロ小数通貨）で、`amount_cents` と Stripe の
+        # `amount` は 1:1 で対応する。
+        #
+        # @param amount_cents [Integer] 円単位の金額（Stripe の amount）
+        # @param metadata [Hash] session と payment_intent の両方に載せるメタデータ
+        # @param idempotency_key [String, nil] 二重セッション作成を防ぐキー
+        def create_checkout_session(community:, amount_cents:, currency:, success_url:,
+                                    cancel_url:, metadata: {}, description: nil,
+                                    client_reference_id: nil, idempotency_key: nil)
+          with_stripe_payment_config(community) do |_payment_settings|
+            params = {
+              mode: 'payment',
+              # ウォレットチャージはカードのみ。3DS は Checkout 上で処理される。
+              payment_method_types: ['card'],
+              line_items: [{
+                quantity: 1,
+                price_data: {
+                  currency: currency.to_s.downcase,
+                  unit_amount: amount_cents,
+                  product_data: { name: description.presence || 'Wallet top-up' }
+                }
+              }],
+              success_url: success_url,
+              cancel_url: cancel_url,
+              client_reference_id: client_reference_id,
+              metadata: metadata
+            }
+            # PaymentIntent 側にも同じ metadata を載せ、将来
+            # `payment_intent.succeeded` を購読しても突き合わせられるようにする。
+            params[:payment_intent_data] = { metadata: metadata } if metadata.present?
+
+            options = { stripe_version: CHECKOUT_API_VERSION }
+            options[:idempotency_key] = idempotency_key if idempotency_key.present?
+
+            Stripe::Checkout::Session.create(params.compact, options)
           end
         end
 

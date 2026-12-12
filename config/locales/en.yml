@@ -2809,6 +2809,17 @@ en:
       privacy: "Privacy Policy"
       tradelaw: "Legal Notice"
       copyright: "© %{year} %{marketplace_name}. All rights reserved."
+    stripe_checkout_return:
+      success_title: "Top-up complete"
+      success_body: "We have received your payment."
+      paid_note: "Your wallet balance has been updated."
+      pending_note: "It may take a few seconds for the balance to update. Please check your account page shortly."
+      amount_label: "Amount: ¥%{amount}"
+      cancel_title: "Payment cancelled"
+      cancel_body: "Your wallet was not charged."
+      cancel_note: "To try again, open \"Add credits\" on your account page."
+      back_to_mypage: "Back to my page"
+      back_to_top: "Back to home"
     homepage:
       hero_heading: "Rakuichi Rakumon — AI persona marketplace"
       search_placeholder: "Search personas and keywords..."

@@ -49,7 +49,8 @@ module BillingConfig
     # --- Shared ---
 
     def currency
-      dig_config(:currency) || "USD"
+      # Issue #178: 課金は Stripe / JPY に統一。既定は USD に戻さない。
+      dig_config(:currency) || "JPY"
     end
 
     def unit_type

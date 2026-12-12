@@ -27,12 +27,8 @@ describe "チャージ可否のステータス API", type: :request do
     get "http://#{@domain}/ja?auth=#{token}"
   end
 
-  it "Freemius の設定が揃っていれば topup_enabled=true と額面を返す" do
-    allow(FreemiusClient).to receive(:configured?).and_return(true)
-    allow(FreemiusPricing).to receive(:configured?).and_return(true)
-    allow(FreemiusTopupPlans).to receive(:configured?).and_return(true)
-    allow(FreemiusTopupPlans).to receive(:available_denominations)
-      .and_return([{ plan_id: "74358", credit_jpy: 600 }])
+  it "Stripe のキーが設定済みなら topup_enabled=true と任意額範囲を返す（Issue #178）" do
+    enable_stripe_for(@community)
 
     sign_in
     get "http://#{@domain}/api/v1/wallet_topup/status"
@@ -40,12 +36,19 @@ describe "チャージ可否のステータス API", type: :request do
     expect(response.status).to eq(200)
     payload = JSON.parse(response.body)
     expect(payload["topup_enabled"]).to be(true)
+    expect(payload["provider"]).to eq("stripe")
     expect(payload["reason"]).to be_nil
-    expect(payload["denominations"]).not_to be_empty
+    expect(payload["min_amount_cents"]).to eq(100)
+    expect(payload["max_amount_cents"]).to eq(10_000)
+    expect(payload["currency"]).to eq("JPY")
+    # 固定額プランは廃止。クライアントは空配列を見て任意額モードになる。
+    expect(payload["denominations"]).to eq([])
+  ensure
+    PaymentSettings.where(community_id: @community.id).delete_all
   end
 
   it "未設定なら topup_enabled=false と理由を返す（ボタン無効化の分岐）" do
-    allow(FreemiusClient).to receive(:configured?).and_return(false)
+    PaymentSettings.where(community_id: @community.id).delete_all
 
     sign_in
     get "http://#{@domain}/api/v1/wallet_topup/status"

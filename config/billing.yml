@@ -7,7 +7,9 @@
 
 billing:
   # Shared settings
-  currency: "USD"
+  # 課金は Stripe に統一し、ウォレットは JPY 建て（Issue #178）。
+  # JPY はゼロ小数通貨なので、*_cents は「円」をそのまま表す。
+  currency: "JPY"
   unit_type: "tokens"
 
   # Model 1: Subscription + per-token overage

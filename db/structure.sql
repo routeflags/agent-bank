@@ -1904,6 +1904,32 @@ CREATE TABLE `user_plan_subscriptions` (
   CONSTRAINT `fk_rails_d8c9463137` FOREIGN KEY (`listing_id`) REFERENCES `listings` (`id`)
 ) ENGINE=InnoDB AUTO_INCREMENT=10 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_uca1400_ai_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `wallet_topup_attempts`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `wallet_topup_attempts` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `wallet_id` bigint(20) NOT NULL,
+  `person_id` varchar(22) NOT NULL,
+  `community_id` int(11) NOT NULL,
+  `stripe_checkout_session_id` varchar(255) DEFAULT NULL,
+  `stripe_payment_intent_id` varchar(255) DEFAULT NULL,
+  `amount_cents` bigint(20) NOT NULL,
+  `amount_total_cents` bigint(20) DEFAULT NULL,
+  `currency` varchar(255) NOT NULL DEFAULT 'JPY',
+  `status` varchar(255) NOT NULL DEFAULT 'pending',
+  `error_message` varchar(255) DEFAULT NULL,
+  `credited_transaction_id` bigint(20) DEFAULT NULL,
+  `created_at` datetime(6) NOT NULL,
+  `updated_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `index_wallet_topup_attempts_on_stripe_checkout_session_id` (`stripe_checkout_session_id`),
+  KEY `index_wallet_topup_attempts_on_wallet_id` (`wallet_id`),
+  KEY `index_wallet_topup_attempts_on_status` (`status`),
+  KEY `index_wallet_topup_attempts_on_person_id_and_created_at` (`person_id`,`created_at`),
+  CONSTRAINT `fk_rails_765324d29e` FOREIGN KEY (`wallet_id`) REFERENCES `wallets` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `wallets`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -1912,7 +1938,7 @@ CREATE TABLE `wallets` (
   `person_id` varchar(22) NOT NULL,
   `community_id` int(11) NOT NULL,
   `balance_cents` decimal(14,2) NOT NULL DEFAULT 0.00,
-  `currency` varchar(255) NOT NULL DEFAULT 'USD',
+  `currency` varchar(255) NOT NULL DEFAULT 'JPY',
   `created_at` datetime(6) NOT NULL,
   `updated_at` datetime(6) NOT NULL,
   PRIMARY KEY (`id`),
@@ -1932,6 +1958,8 @@ CREATE TABLE `wallets` (
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
 INSERT INTO `schema_migrations` (version) VALUES
+('20261213000100'),
+('20261213000000'),
 ('20261212000000'),
 ('20261211185901'),
 ('20261211185900'),

@@ -111,6 +111,12 @@ class WalletTopupModal extends React.Component {
     return DEFAULT_I18N[key] || key;
   }
 
+  // 決済後に戻るページの表示言語。API の success_url / cancel_url に載せる。
+  locale() {
+    var lang = (document.documentElement && document.documentElement.lang) || '';
+    return lang.toLowerCase().indexOf('en') === 0 ? 'en' : 'ja';
+  }
+
   tFormat(key, vars) {
     var s = this.t(key);
     Object.keys(vars || {}).forEach(function (k) {
@@ -194,20 +200,25 @@ class WalletTopupModal extends React.Component {
     fetch('/api/v1/wallet_topup', {
       method: 'POST',
       headers: jsonHeaders(),
-      body: JSON.stringify({ amount_cents: amountCents }),
+      body: JSON.stringify({ amount_cents: amountCents, lang: this.locale() }),
     })
+
       .then(function (response) {
         if (!response.ok) {
           return response.json().catch(function () { return {}; }).then(function (body) {
-            throw new Error(body.error || 'Checkout creation failed');
+            var error = new Error(body.error || 'Checkout creation failed');
+            // error_type ごとの文言切替のため body を持ち回す。
+            error.body = body;
+            throw error;
           });
         }
         return response.json();
       })
       .then(function (data) {
-        // Hosted checkout redirect (fixed prepaid plans, Issue #46).
-        // Completion arrives via webhook; poll the balance on return.
-        if (data.provider === 'freemius' && data.checkout_url) {
+        // Stripe Checkout のホスト画面へ遷移する（Issue #178）。
+        // 任意額チャージはすべてこの経路で、確定はサーバー側（Webhook）が行う。
+        // provider の値では判定しない（固定額プラン廃止で 'stripe' 固定）。
+        if (data.checkout_url) {
           self.setState({ isProcessing: false, redirecting: true });
           window.location.href = data.checkout_url;
           return null;
@@ -237,7 +248,14 @@ class WalletTopupModal extends React.Component {
         setTimeout(function () { self.props.onClose(); }, 1200);
       })
       .catch(function (err) {
-        self.setState({ isProcessing: false, error: err.message || self.t('wallet_pay_failed') });
+        var msg = err.message || self.t('wallet_pay_failed');
+        if (err.body && err.body.error_type === 'amount_out_of_range') {
+          msg = self.t('wallet_invalid_amount');
+        }
+        if (err.body && err.body.error_type === 'payment_unconfigured') {
+          msg = self.t('wallet_topup_unavailable_reason');
+        }
+        self.setState({ isProcessing: false, error: msg });
       });
   }
 

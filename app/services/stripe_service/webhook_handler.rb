@@ -11,6 +11,8 @@ module StripeService
       charge.dispute.created
       charge.dispute.closed
       charge.refunded
+      checkout.session.completed
+      checkout.session.expired
     ].freeze
 
     class << self
@@ -24,7 +26,13 @@ module StripeService
           return :ignored
         end
 
-        dispatch(event)
+        # 自アプリのものではないイベント（別機能の Checkout など）は
+        # dispatch が :ignored を返す。
+        if dispatch(event) == :ignored
+          record.update!(status: "ignored", processed_at: Time.current)
+          return :ignored
+        end
+
         record.update!(status: "processed", processed_at: Time.current, error_message: nil)
         :processed
       rescue StandardError => e
@@ -51,6 +59,13 @@ module StripeService
       def dispatch(event)
         object = event.data.object
 
+        # コネクテッドアカウント側のイベントはウォレットチャージの加算対象外。
+        # 出品者が自分のアカウントで `source=wallet_topup` の Checkout を作っても、
+        # プラットフォームに入金がないまま残高が増えないようにする。
+        if event.type.to_s.start_with?("checkout.session.") && event["account"].present?
+          return :ignored
+        end
+
         case event.type
         when "account.updated"
           handle_account_updated(object)
@@ -60,7 +75,170 @@ module StripeService
           handle_dispute(object, resume_payout: true)
         when "charge.refunded"
           handle_charge_refunded(object)
+        when "checkout.session.completed"
+          handle_checkout_session_completed(object)
+        when "checkout.session.expired"
+          handle_checkout_session_expired(object)
         end
+      end
+
+      # ウォレットチャージの Checkout 完了（Issue #178）。
+      #
+      # 冪等性は 3 層で担保する:
+      #   1. stripe_webhook_events.event_id（claim）— 同じイベントの再送を弾く
+      #   2. attempt.status == 'paid' — 同じセッションの別イベント・手動再実行を弾く
+      #   3. Wallet#topup! の stripe_payment_id — 台帳レベルでの二重加算を弾く
+      #
+      # 金額は Stripe の amount_total を正とし、作成時のリクエスト値
+      # （attempt.amount_cents）と突き合わせる。食い違った場合は**加算しない**。
+      # 例外を投げると Stripe が無期限に再送するため、記録だけ残して正常終了
+      # させる（運用は amount_mismatch を見る）。
+      def handle_checkout_session_completed(session)
+        return if session.nil?
+
+        attempt = find_topup_attempt(session)
+        return :ignored if attempt == :ignored
+        return if attempt.nil?
+        return if attempt.paid?
+        # 非同期決済（後日確定）は本イシューの対象外。未確定なら加算しない。
+        return unless session["payment_status"].to_s == "paid"
+
+        amount_total = session["amount_total"].to_i
+        currency = session["currency"].to_s
+        mismatch = mismatch_reason(attempt, amount_total, currency)
+        if mismatch
+          attempt.mark_amount_mismatch!(
+            amount_total_cents: amount_total,
+            currency: currency.upcase,
+            message: mismatch
+          )
+          Rails.logger.error(
+            "[StripeWebhook] wallet topup mismatch attempt=#{attempt.id} session=#{session['id']}: #{mismatch}"
+          )
+          return
+        end
+
+        credit_wallet_for_topup!(attempt, amount_total, session)
+      end
+
+      # Checkout Session が期限切れになった（加算しない）。
+      def handle_checkout_session_expired(session)
+        return if session.nil?
+
+        attempt = find_topup_attempt(session)
+        return :ignored if attempt == :ignored
+        return if attempt.nil?
+        return if attempt.paid?
+
+        attempt.mark_expired!
+      end
+
+      # 自アプリが作ったウォレットチャージのセッションかどうかを判定して引く。
+      #
+      # metadata の source で他の Checkout 用途（将来のペルソナ購入など）を
+      # はじく。自アプリのものではない場合は :ignored を返し、イベント記録を
+      # ignored にする（処理対象外であることを運用で見分けられるようにする）。
+      #
+      # セッション作成と session id の保存の間でプロセスが落ちた場合に
+      # 「支払い済みだが加算されない」ままにしないため、`client_reference_id`
+      # （= attempt.id）でもフォールバックして引く。見つかったら session id を
+      # 埋めてから返す。
+      #
+      # @return [WalletTopupAttempt, nil, :ignored]
+      def find_topup_attempt(session)
+        metadata = session["metadata"]
+        source = metadata.respond_to?(:[]) ? metadata["source"] : nil
+        return :ignored unless source.to_s == StripeService::WalletCheckout::SOURCE
+
+        attempt = WalletTopupAttempt.find_by(stripe_checkout_session_id: session["id"])
+        attempt ||= find_attempt_by_client_reference(session)
+
+        if attempt.nil?
+          Rails.logger.warn(
+            "[StripeWebhook] wallet topup attempt not found for session=#{session['id']}"
+          )
+          return nil
+        end
+
+        backfill_session_id!(attempt, session)
+        attempt
+      end
+
+      # `client_reference_id`（= attempt.id）から試行記録を引く。
+      def find_attempt_by_client_reference(session)
+        reference = session["client_reference_id"].to_s
+        return nil unless reference.match?(/\A\d+\z/)
+
+        WalletTopupAttempt.find_by(id: reference.to_i)
+      end
+
+      # session id が未保存の試行記録を埋める（Webhook 側からの復旧）。
+      def backfill_session_id!(attempt, session)
+        return if attempt.stripe_checkout_session_id.present?
+
+        attempt.update!(stripe_checkout_session_id: session["id"])
+        Rails.logger.warn(
+          "[StripeWebhook] backfilled session id for attempt=#{attempt.id} session=#{session['id']}"
+        )
+      rescue ActiveRecord::RecordNotUnique
+        # 並行受信で先に埋まった。そのまま続行して加算の冪等性に任せる。
+        nil
+      end
+
+      # @return [String, nil] 不一致の理由（一致していれば nil）
+      def mismatch_reason(attempt, amount_total, currency)
+        unless currency.casecmp?("jpy")
+          return "currency #{currency.inspect} is not jpy"
+        end
+
+        return nil if amount_total == attempt.amount_cents.to_i
+
+        "amount_total #{amount_total} != requested #{attempt.amount_cents.to_i}"
+      end
+
+      # ウォレットに加算し、試行記録を paid にする。
+      #
+      # 同じ `stripe_payment_id` で既に加算済みなら Wallet#topup! が nil を返す。
+      # その場合も試行記録は paid にしておく（再送時の一次判定で弾けるように）。
+      def credit_wallet_for_topup!(attempt, amount_total, session)
+        wallet = attempt.wallet
+        if wallet.nil?
+          attempt.mark_failed!("ウォレットが見つかりません")
+          Rails.logger.error(
+            "[StripeWebhook] wallet missing for topup attempt=#{attempt.id}; not credited"
+          )
+          return
+        end
+
+        payment_id = payment_id_for(session)
+        transaction = wallet.topup!(amount_total, stripe_payment_id: payment_id)
+        attempt.mark_paid!(
+          amount_total_cents: amount_total,
+          payment_intent_id: payment_intent_id_for(session),
+          transaction_id: transaction&.id
+        )
+
+        if transaction.nil?
+          Rails.logger.info(
+            "[StripeWebhook] wallet topup already credited attempt=#{attempt.id} payment=#{payment_id}"
+          )
+        end
+      end
+
+      # 冪等キー。Checkout Session のイベントには必ず session id が入るため、
+      # これを主キーにする（`payment_intent` はイベントによって欠けることがあり、
+      # キーがぶれると二重加算の余地が残る）。PI は監査用に attempt へ記録する。
+      def payment_id_for(session)
+        session["id"]
+      end
+
+      # PaymentIntent ID を文字列として取り出す。Stripe が expand 済みの
+      # オブジェクトを返す設定でも壊れないようにする（監査記録専用）。
+      def payment_intent_id_for(session)
+        payment_intent = session["payment_intent"]
+        return payment_intent if payment_intent.is_a?(String)
+
+        payment_intent.respond_to?(:id) ? payment_intent.id : nil
       end
 
       # 出品者アカウントの本人確認進捗を保存する。
