@@ -589,6 +589,16 @@ ja:
       headline: "%{user_name}が%{community}に参加しました。"
       new_member_has_joined: "%{name}（%{email}）が%{community}に参加しました。まだメールアドレスの確認が必要かもしれません。"
       view_profile: プロフィールを見る
+    new_sign_in_notification:
+      subject: "%{community} に新しい端末からログインしました"
+      intro: "%{community} のアカウントに、これまでと違う場所または端末からログインがありました。"
+      time: "日時: %{time}"
+      ip: "IP アドレス: %{ip}"
+      device: "端末: %{user_agent}"
+      unknown_device: 不明な端末
+      if_unknown: お心当たりがある場合はこのままご利用ください。お心当たりがない場合は、パスワードを変更し、アカウント設定を確認してください。
+      review_settings: アカウント設定を確認する
+      this_is_automatic_message: これは %{community} から自動送信されるメッセージです。
     listing_submited_for_review:
       subject: '新しいリスティングをレビューする: "%{listing_title}" by %{author_name} in %{community}'
       there_is_a_new_listing_to_review: '新しいリスティングをレビューする必要があります: "%{listing_title}"
@@ -1141,6 +1151,7 @@ ja:
       person_activated: ユーザーになりました
       person_deactivated: 無効なユーザーになりました
       person_updated_successfully: 情報を更新しました
+      current_password_required: メールアドレスまたはパスワードを変更するには、現在のパスワードを入力してください。
       poll_answered: アンケートに回答しました
       poll_could_not_be_answered: アンケートに回答できませんでした
       poll_created: アンケートが作成されました
@@ -1809,6 +1820,7 @@ ja:
       unfinished_transactions: まだやりとりが完了がしていないお取引があるため、削除が出来ないようです。削除前に、すべてのお取引を最後まで完了させてください。
       only_admin: マーケットプレイスの唯一の管理者であるため、アカウントを削除できません。
       new_password: 新しいパスワード
+      current_password: 現在のパスワード
       save: 保存
       these_fields_are_shown_only_to_you: ユーザ名はあなたの名前を公開している場合を除き、プロフィールに表示されます。他の情報はあなただけに表示されています。
       two_factor:
@@ -1818,6 +1830,8 @@ ja:
         enable: 二段階認証を有効にする
         disable: 二段階認証を無効にする
         current_password: 現在のパスワード
+        unused_recovery_codes: 未使用のリカバリーコード：%{count} 個
+        regenerate_recovery_codes: リカバリーコードを再発行する
       email_already_confirmed: あなたのメールアドレスは既に認証済みです。
       email:
         address_title: メールアドレス
@@ -2311,12 +2325,21 @@ ja:
       instructions: リカバリーコードを安全な場所に保存してください。認証アプリが使えないとき、各コードを1回だけログインに使えます。
       warning: このコードは一度しか表示されません。後から確認することはできません。
       continue: アカウント設定に戻る
+    recovery_codes:
+      title: リカバリーコードの再発行
+      unused_codes: 未使用のリカバリーコードは %{count} 個です。
+      instructions: 認証アプリに表示されているコード、または未使用のリカバリーコードを 1 つ入力してください。再発行すると、以前のリカバリーコードはすべて無効になります。
+      code_label: 認証コード
+      regenerate: リカバリーコードを再発行する
+      warning: 新しいコードは一度しか表示されません。このページを離れる前に安全な場所に保存してください。
+      back: アカウント設定に戻る
     messages:
       setup_not_started: 二段階認証の設定が開始されていません。アカウント設定から有効にしてください。
       already_enabled: 二段階認証はすでに有効です。
       invalid_code: コードが正しくありません。もう一度お試しください。
       wrong_password: 現在のパスワードが正しくありません。二段階認証は有効のままです。
       disabled: 二段階認証を無効にしました。
+      admin_enrollment_required: 管理者は二段階認証を設定するまで管理画面を利用できません。ここで設定すると続行できます。
   seo_sections:
     you_can_use_variables: 'You can use the following variables: %{vars}'
     placeholder:

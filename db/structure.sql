@@ -1528,6 +1528,7 @@ CREATE TABLE `people` (
   `failed_attempts` int(11) NOT NULL DEFAULT 0,
   `locked_at` datetime DEFAULT NULL,
   `unlock_token` varchar(255) DEFAULT NULL,
+  `last_sign_in_user_agent` varchar(255) DEFAULT NULL,
   UNIQUE KEY `index_people_on_username_and_community_id` (`username`,`community_id`) USING BTREE,
   UNIQUE KEY `index_people_on_uuid` (`uuid`),
   UNIQUE KEY `index_people_on_email` (`email`) USING BTREE,
@@ -1991,6 +1992,7 @@ CREATE TABLE `wallets` (
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
 INSERT INTO `schema_migrations` (version) VALUES
+('20261213080000'),
 ('20261213073000'),
 ('20261213011000'),
 ('20261213010100'),

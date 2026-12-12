@@ -128,6 +128,46 @@ describe Person, "two-factor authentication" do
     end
   end
 
+  describe "#regenerate_two_factor_recovery_codes!" do
+    let!(:recovery_codes) { enable_two_factor(person) }
+
+    it "issues a new set of codes with a working TOTP code and invalidates the old ones" do
+      # 直前の confirm で使ったタイムステップは再利用できないので、次のステップのコードを使う
+      new_codes = person.regenerate_two_factor_recovery_codes!(
+        totp_code(person.two_factor_otp_secret, at: 30.seconds.from_now)
+      )
+
+      expect(new_codes.size).to eq TwoFactorAuthentication::RECOVERY_CODE_COUNT
+      expect(person.reload.unused_recovery_code_count).to eq new_codes.size
+      expect(person.verify_two_factor_code(recovery_codes.first)).to eq false
+      expect(person.verify_two_factor_code(new_codes.first)).to eq true
+    end
+
+    it "issues a new set of codes from an unused recovery code, which is consumed" do
+      new_codes = person.regenerate_two_factor_recovery_codes!(recovery_codes.first)
+
+      expect(new_codes.size).to eq TwoFactorAuthentication::RECOVERY_CODE_COUNT
+      # 古いコードは全て無効（使用したものを含む）
+      recovery_codes.each do |code|
+        expect(person.verify_two_factor_code(code)).to eq false
+      end
+      expect(person.verify_two_factor_code(new_codes.first)).to eq true
+    end
+
+    it "does not replace the codes with a wrong code" do
+      expect(person.regenerate_two_factor_recovery_codes!("000000")).to eq false
+      expect(person.reload.unused_recovery_code_count).to eq recovery_codes.size
+      expect(person.verify_two_factor_code(recovery_codes.first)).to eq true
+    end
+
+    it "does nothing when the second factor is off" do
+      other = FactoryBot.create(:person)
+
+      expect(other.regenerate_two_factor_recovery_codes!("000000")).to eq false
+      expect(other.unused_recovery_code_count).to eq 0
+    end
+  end
+
   describe "#disable_two_factor!" do
     before { enable_two_factor(person) }
 

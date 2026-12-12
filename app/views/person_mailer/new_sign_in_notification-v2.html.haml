@@ -1,0 +1,21 @@
+%tr
+  %td.person-name
+    %h1= t("emails.common.hi", name: PersonViewUtils.person_display_name_for_type(@person, 'first_name_only'))
+
+%tr
+  %td.email-content
+    %p= t("emails.new_sign_in_notification.intro", community: @community.full_name(@person.locale))
+    %ul
+      %li= t("emails.new_sign_in_notification.time", time: l(@signed_in_at, format: :short))
+      %li= t("emails.new_sign_in_notification.ip", ip: @sign_in_ip)
+      %li= t("emails.new_sign_in_notification.device", user_agent: @sign_in_user_agent.presence || t("emails.new_sign_in_notification.unknown_device"))
+    %p= t("emails.new_sign_in_notification.if_unknown")
+
+- url = account_person_settings_url(@person, @url_params)
+= render partial: 'action_button-v2', locals: { url: url, text: t("emails.new_sign_in_notification.review_settings") }
+= render 'person_mailer/cant_click', url: url
+
+%tr
+  %td.email-action
+    %p.email-action-help
+      = t("emails.new_sign_in_notification.this_is_automatic_message", community: @community.full_name(@person.locale))

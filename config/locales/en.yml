@@ -715,6 +715,18 @@ en:
       new_member_has_joined: "%{name} (%{email}) has joined %{community}. They may
         still have to confirm their email address."
       view_profile: View profile
+    new_sign_in_notification:
+      subject: "New sign-in to %{community}"
+      intro: "Your account on %{community} was just signed in to from a device or
+        location we have not seen before."
+      time: "Time: %{time}"
+      ip: "IP address: %{ip}"
+      device: "Device: %{user_agent}"
+      unknown_device: Unknown device
+      if_unknown: If this was you, you can ignore this message. If it was not,
+        change your password now and review the devices that are signed in.
+      review_settings: Review your account settings
+      this_is_automatic_message: This is an automatic message sent by %{community}.
     listing_submited_for_review:
       subject: 'New listing to review: "%{listing_title}" by %{author_name} in %{community}'
       there_is_a_new_listing_to_review: 'There is a new listing to review: "%{listing_title}"
@@ -1388,6 +1400,8 @@ en:
       person_activated: User activated
       person_deactivated: User deactivated
       person_updated_successfully: Information updated
+      current_password_required: Enter your current password to change your email
+        address or password.
       poll_answered: Poll answered
       poll_could_not_be_answered: Poll could not be answered
       poll_created: Poll created
@@ -2195,6 +2209,7 @@ en:
       only_admin: Your account can't be deleted because you are the only administrator
         of the marketplace.
       new_password: New password
+      current_password: Current password
       save: Save
       these_fields_are_shown_only_to_you: Username is shown in your profile unless
         you have given your name. Other information is only shown to you.
@@ -2207,6 +2222,8 @@ en:
         enable: Turn on two-step verification
         disable: Turn off two-step verification
         current_password: Current password
+        unused_recovery_codes: "Unused recovery codes: %{count}"
+        regenerate_recovery_codes: Renew recovery codes
       email_already_confirmed: Your email address is already confirmed.
       email:
         address_title: Address
@@ -2759,6 +2776,16 @@ en:
         used once to log in if you do not have access to your authenticator app.
       warning: These codes are shown only once. They cannot be retrieved later.
       continue: Back to account settings
+    recovery_codes:
+      title: Renew recovery codes
+      unused_codes: "You have %{count} unused recovery codes."
+      instructions: Enter a code from your authenticator app, or one of your unused
+        recovery codes. Renewing replaces every old recovery code.
+      code_label: Verification code
+      regenerate: Renew recovery codes
+      warning: The new codes are shown only once. Store them somewhere safe before
+        you leave this page.
+      back: Back to account settings
     messages:
       setup_not_started: Two-step verification setup has not been started. Turn it
         on from your account settings.
@@ -2767,6 +2794,8 @@ en:
       wrong_password: Your current password is not correct. Two-step verification
         is still on.
       disabled: Two-step verification is off.
+      admin_enrollment_required: Administrators must turn on two-step verification
+        before using the admin panel. Turn it on here to continue.
   seo_sections:
     you_can_use_variables: 'You can use the following variables: %{vars}'
     placeholder:

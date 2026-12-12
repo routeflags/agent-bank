@@ -12,6 +12,8 @@
 | TLS 強制とセッション Cookie の `secure` | `config/environments/production.rb` + `config/initializers/session_store.rb` | `FORCE_SSL`（または `APP_DOMAIN` に `https://`） |
 | セッション Cookie のシリアライザ | `config/initializers/cookies_serializer.rb` | （コード側で固定: `:json`。Issue #163） |
 | デバッグ用の `/test_design/:page` の廃止 | `config/routes.rb` から経路を削除（コントローラ・ビューも削除） | （設定なし。Issue #162） |
+| 不正ログイン対策（登録・再設定・2FA のレート制限、新しい端末の通知、属性変更の再認証） | `config/initializers/rack_attack.rb`、`SignInAlert`、`PeopleController#update` | （コード側で固定。Issue #152。詳細は「9.」） |
+| 管理者の二段階認証の必須化 | `Admin2::AdminBaseController` の `enforce_admin_two_factor`、`AdminTwoFactorPolicy` | `ADMIN_TWO_FACTOR_ENFORCEMENT`（未設定なら有効。Issue #190。詳細は「10.」） |
 | 画像アップロードの許可形式と `/system/` の配信制限 | `ImageAttachmentValidation` / `PublicUploadGuard` | （コード側で固定: 画像のみ・上限は 5〜10MB。Issue #158） |
 
 > 画像アップロードの保存先・公開範囲・許可形式は
@@ -218,10 +220,9 @@ docker compose -f compose.production.yaml exec -T web bundle exec rails runner \
 任意のユーザーが自分の設定画面から有効化でき、有効にした人はログイン時に
 TOTP またはリカバリコードを要求される（未検証のままではセッションを確立しない）。
 
-未実施は **「管理者に TOTP を必須化する」方針決定と、その強制**。実装する場合は
-`Person#active_for_authentication?` で `is_admin?` かつ未設定なら拒否し、設定画面へ
-誘導する形になる（影響範囲: 管理画面ログイン、API トークン発行、リカバリコードの
-再発行手順）。
+**管理者への必須化とリカバリコードの再発行は Issue #190 で実装した**
+（本ドキュメントの「10. 管理者の二段階認証必須化」）。通常ユーザーは任意設定の
+まま。
 
 ---
 
@@ -714,7 +715,237 @@ cd client && npm audit --package-lock-only
 
 ---
 
-## 10. 関連ドキュメント
+## 10. 不正ログイン対策のチェック（Issue #152）
+
+申告フォーム（別紙a）の対策候補を、このマーケットプレイスの現状に照らして
+判定した結果と、不足していたものの実装内容。**ゲスト購入は存在しない**（取引の
+入口はすべてログイン必須）ため、別紙a の注記に従い「決済前の不正ログイン対策」
+として会員ログインの対策をそのまま適用する。
+
+### 判定表
+
+| 対策（別紙a） | 会員登録 | 会員ログイン | 属性情報変更 | ゲスト購入 | 実装 |
+|---|---|---|---|---|---|
+| 不審な IP からのアクセス制限 | 対象外 | 実施 | 対象外 | 対象外（購入導線なし） | `Rack::Attack` の `blocklist`（`Rails.cache` の `blocked` セット）と `req/ip`。管理画面は IP 許可リスト（`ADMIN_ALLOWED_IPS`） |
+| 2 要素認証等による本人確認 | 対象外（メール確認） | 実施（任意・管理者は必須） | 実施（現在のパスワード） | 対象外 | #170 の TOTP（`/settings/two_factor`）。管理者は #190 で必須化 |
+| 会員登録時の個人情報確認 | 実施 | — | — | — | メールアドレス確認（`Email.send_confirmation`、`confirmation_pending`）と `PeopleController#create` の入力検証 |
+| ログイン試行回数の制限強化 | 実施 | 実施 | 実施 | — | Devise `:lockable`（10 回 / 30 分）と rack-attack（`session/ip`、`sessions/login` は 10 回 / 20 秒。**新規**: `signup/ip`、`password_reset/ip`、`two_factor/ip`） |
+| ログイン時の通知またはスロットリング | — | 実施 | 実施（再認証） | — | **新規**: 新しい IP または端末からのログインをメール通知（`SignInAlert`）。スロットリングは rack-attack |
+| 属性・行動分析 | 未実施 | 未実施 | 未実施 | — | 未実施（後述） |
+| デバイスフィンガープリント | 未実施 | 一部（送信元 IP と User-Agent の記録） | 未実施 | — | 完全なフィンガープリントは未実施。ログイン端末の IP / User-Agent のみ記録し、変化の検知に使う |
+
+各場面で「有効な対策を 1 つ以上」は満たしている。
+
+| 場面 | 採用する対策（証跡） |
+|---|---|
+| 会員登録 | メールアドレス確認、`signup/ip` のレート制限（10 回 / 10 分）、ハニーポット（`input_again`） |
+| 会員ログイン | ロックアウト（10 回 / 30 分）、`session/ip`・`sessions/login`（10 回 / 20 秒）、2FA（任意）、新しい端末のメール通知 |
+| 属性情報変更 | 現在のパスワードによる再認証（メールアドレス・パスワード） |
+| ゲスト購入 | 対象外（未ログインでは取引を開始できないことを `spec/requests/guest_purchase_spec.rb` で固定） |
+
+### 実装したもの
+
+#### (1) ログイン以外の入口のレート制限（`config/initializers/rack_attack.rb`）
+
+| キー | 制限 | 対象 |
+|---|---|---|
+| `signup/ip` | 10 回 / 10 分 | `POST .../people`（会員登録） |
+| `password_reset/ip` | 5 回 / 10 分 | `POST .../sessions/request_new_password` と `POST .../people/password` |
+| `two_factor/ip` | 10 回 / 5 分 | `POST .../login/two_factor` |
+
+`two_factor/ip` が必要な理由: `TwoFactorLogin` の試行制限（5 回）は **セッション
+単位**なので、ログインをやり直せば数え直せてしまう。パスワードを知っている攻撃者
+がコードを総当たりする経路を、IP 単位で塞ぐ。
+
+#### (2) 新しい IP / 端末からのログイン通知
+
+- 判定: `LoginDevice#sign_in_from_new_device?`。直前のログインの IP
+  （Devise `:trackable` の `last_sign_in_ip`）または User-Agent
+  （`people.last_sign_in_user_agent`）と違えば「新しい端末」。
+- 記録と送信: `SignInAlert.record_and_notify`。ログイン成立の直後に 1 回だけ
+  呼ぶ（`SessionsController#complete_login`、`OmniauthController`）。2FA の人は
+  コード検証の後。
+- 通知しない場合: 初回ログイン（`sign_in_count` が 1 以下）、前回の User-Agent が
+  未記録（デプロイ前のログイン）、同じ IP・同じ端末。
+- 通知の失敗はログインを壊さない（`SignInAlert#deliver` が `rescue` して
+  `Rails.logger.error` に残す）。
+- メールの描画は `app/views/person_mailer/new_sign_in_notification-v2.html.haml`。
+- 対象外: `?auth=<token>` のログイン（本人のメールから開くリンクなので、
+  同じメールボックスに「新しい端末」を送ることになる）。
+
+#### (3) 属性情報（メールアドレス・パスワード）変更時の再認証
+
+`PeopleController#update` で、**本人が**メールアドレスを追加するかパスワードを
+変えるときに `person[current_password]` を要求する。無い・違う場合は何も変更せず、
+`layouts.notifications.current_password_required` を返す。
+
+- 画面: `app/views/settings/account.haml` のメールフォームとパスワードフォーム。
+- 管理者が他人の属性を直す場合は対象外（管理者は本人のパスワードを知らない。
+  操作は `update` の冒頭で `ADMIN ACTION:` として記録している）。なお
+  `person_update_permit` の関係で、管理者が他人のメールアドレスは変更できない。
+- パスワードを必要としない項目（名前・自己紹介など）は従来どおり。
+
+### 実装しなかったもの（理由と対応方針）
+
+| 項目 | 判定 | 理由・方針 |
+|---|---|---|
+| パスワード強度の引き上げ | 未実施 | `config.password_length = 4..128` で 4 文字から許容している。8 文字以上に上げるのは望ましいが、factory と既存 spec が 4〜7 文字のパスワードを前提にしており（`spec/factories.rb` の `password { "testi" }` など）、変更範囲が広い。別タスクで「最小 8 文字 + factory/spec の更新 + 既存利用者への案内」として扱う |
+| 属性・行動分析 | 未実施 | 不正ログインの判定に使える行動ログが無い（ログイン履歴を残していない）。まずは本項の通知で「いつもと違う」を利用者に知らせるところまで。必要になったらログイン履歴テーブルを設計する |
+| デバイスフィンガープリント | 未実施（IP + User-Agent のみ） | JS によるフィンガープリントはクライアント側の実装（`client/`）が必要で、別作業と競合する。現状はサーバー側で取れる IP と User-Agent で変化を検知する |
+| SMS 通知 | 対象外 | SMS 送信基盤が無い（`Sms` 関連は国別のダミー実装）。メールで代替する |
+| CAPTCHA | 実装済み（設定時のみ） | `ConfigRecaptcha`。`recaptcha_site_key` / `recaptcha_secret_key` を設定したコミュニティだけ有効 |
+
+### 確認方法
+
+```bash
+bundle exec rspec spec/requests/sign_in_alert_spec.rb \
+  spec/requests/account_reauth_spec.rb \
+  spec/requests/auth_rate_limit_spec.rb \
+  spec/requests/guest_purchase_spec.rb \
+  spec/models/person_login_device_spec.rb
+```
+
+---
+
+## 11. 管理者の二段階認証必須化（Issue #190）
+
+### 方式と理由
+
+**管理画面（`/admin`）の入口でリダイレクトして強制する**（`Admin2::AdminBaseController`
+の `before_action :enforce_admin_two_factor`）。未設定の管理者はログインはできるが、
+管理画面を開くと `/settings/two_factor/setup` へ送られ、設定を終えるまで管理画面を
+使えない。判定は `AdminTwoFactorPolicy`。
+
+検討した 3 案と、採らなかった理由:
+
+| 案 | 内容 | 判定 |
+|---|---|---|
+| `active_for_authentication?` を false | 未設定の管理者はログイン自体を拒否 | **却下**。設定画面はログインが必要なため、未設定の管理者は自分で設定できず、全員を外部（`rails runner`）から復旧させることになる。Devise の「アカウントが有効ではありません」も原因を伝えない |
+| 全画面でログイン後にリダイレクト | ログイン直後から、設定を終えるまでサイト全体をブロック | **却下**。管理画面以外（購入・チャットなど）まで止まる必要はなく、メール確認待ちなどの既存ガードと組み合わさると行き止まりを作りやすい（例: `confirmation_pending` との往復）。副作用が大きい |
+| **管理画面の入口でリダイレクト**（採用） | 管理画面を開いたときだけ強制 | 守るべき資産は管理画面（およびその操作）。一般画面は影響を受けず、行き止まりも作らない。「副作用の小さい方」を選ぶという Issue の指示に合う |
+
+対象は「管理画面を使える人」= `Person#is_admin?`（マーケットプレイス全体の管理者）
+または現在のコミュニティの管理者（`Person#has_admin_rights?`、
+`community_memberships.admin`）。通常ユーザーは任意設定のまま。
+
+### 環境変数
+
+| キー | 既定 | 意味 |
+|---|---|---|
+| `ADMIN_TWO_FACTOR_ENFORCEMENT` | 有効 | `off` / `0` / `false` / `no` で強制を丸ごと無効化する（復旧用） |
+
+`.env.example` に記載済み。本番で強制を止めたいときは `.env` に
+`ADMIN_TWO_FACTOR_ENFORCEMENT=off` を書いて web を再作成する
+（`docker compose -f compose.production.yaml up -d web`）。
+
+### 既存管理者の移行手順（デプロイ時に締め出されないために）
+
+強制は「管理画面を開いたとき」に効くだけで、ログインも一般画面も止まらない。
+そのため **デプロイ後に各管理者が管理画面を開いた時点で設定を求められる**。設定を
+終えるまで管理画面は使えないが、ログインし直す・一般画面を使うことはできる。
+
+推奨する順序:
+
+1. デプロイ前に、各管理者が `/settings/account` の「二段階認証を有効にする」から
+   TOTP を設定しておく（この時点では強制が無いので、いつでも中断できる）。
+2. デプロイする（強制が有効になる）。
+3. 管理画面を開いて、QR の画面が出ることを確認する（設定済みならそのまま開ける）。
+
+`admin2` などの既定アカウントは、**デプロイ直後に管理画面が開けなくなる**ので、
+上の 1 を済ませてからデプロイする。済ませていない場合は、次のいずれかで復旧する。
+
+- `ADMIN_TWO_FACTOR_ENFORCEMENT=off` を設定して web を再作成 → 管理画面から設定 →
+  環境変数を戻す。
+- サーバー上で `rails runner` を使って設定を有効化する（後述の「復旧手順」の
+  2 番目）。
+
+### リカバリーコードの発行・再発行
+
+- 発行: 二段階認証を有効にしたとき（`confirm_two_factor!`）に 10 個。画面には
+  一度だけ表示し、DB には SHA-256 のダイジェストだけを保存する。
+- 再発行: `/:person_id/settings/two_factor/recovery_codes`（アカウント設定の
+  「リカバリーコードを再発行する」）。認証アプリのコード **または未使用の
+  リカバリーコード** を 1 つ確認したうえで、新しい 10 個を発行し、古いコードは
+  すべて無効にする。
+- 認証アプリを失った場合: リカバリーコードでログイン → 二段階認証を無効化
+  （現在のパスワードが必要）→ 有効化し直す（新しいシークレットと新しいコード）。
+
+### 復旧手順（2FA を失った管理者）
+
+1. **強制を一時的に外す**（最も簡単。UI から直せる）
+
+   ```bash
+   cd /opt/agent-bank
+   # .env に追記して web を再作成
+   sudo bash -c 'printf "ADMIN_TWO_FACTOR_ENFORCEMENT=off\n" >> /opt/agent-bank/.env'
+   docker compose -f compose.production.yaml up -d web
+   ```
+
+   管理画面に入り、対象アカウントの二段階認証を設定し直す。終わったら `.env` から
+   その行を消して web を再作成する。
+
+2. **DB のフラグを下ろす**（管理画面に入れない場合の最終手段）
+
+   ```bash
+   # 二段階認証を無効化する（シークレットとリカバリーコードも消える）
+   docker compose -f compose.production.yaml exec -T \
+     -e ADMIN_USERNAME=<username> web bundle exec rails runner \
+     'p = Person.find_by(username: ENV.fetch("ADMIN_USERNAME")); \
+      abort("not found") if p.nil?; \
+      p.disable_two_factor!; \
+      puts("two_factor_enabled=#{p.reload.two_factor_enabled?}")'
+   ```
+
+   `otp_required_for_login` だけを下ろす（シークレットは残す）場合は次のとおり。
+   ただし強制は「未設定」に対して効くため、**この行だけでは管理画面は開かない**。
+   バイパス（1.）と組み合わせて使う。
+
+   ```bash
+   docker compose -f compose.production.yaml exec -T \
+     -e ADMIN_USERNAME=<username> web bundle exec rails runner \
+     'p = Person.find_by(username: ENV.fetch("ADMIN_USERNAME")); \
+      p.update_column(:otp_required_for_login, false); \
+      puts("otp_required_for_login=#{p.reload.otp_required_for_login}")'
+   ```
+
+3. 一時的に設定を有効化する（認証アプリを用意できない場合の例）
+
+   ```bash
+   docker compose -f compose.production.yaml exec -T \
+     -e ADMIN_USERNAME=<username> web bundle exec rails runner \
+     'p = Person.find_by(username: ENV.fetch("ADMIN_USERNAME")); \
+      secret = ROTP::Base32.random; \
+      p.update_columns(otp_secret: EncryptionService.encrypt(secret), \
+                       otp_required_for_login: true, otp_setup_in_progress: false); \
+      puts(ROTP::TOTP.new(secret, issuer: "Lamprey").provisioning_uri(p.username))'
+   ```
+
+   出力された `otpauth://` の URI を認証アプリに読み込ませる。**URI は秘密情報**
+   なので、Issue・チャット・ログに貼らない（`documents/ops/secret_handling.md`）。
+
+### 確認方法
+
+```bash
+bundle exec rspec spec/requests/admin_two_factor_enforcement_spec.rb \
+  spec/services/admin_two_factor_policy_spec.rb \
+  spec/controllers/two_factor_settings_controller_spec.rb \
+  spec/models/person_two_factor_authentication_spec.rb
+```
+
+本番での確認（未設定の管理者でログインした状態）:
+
+```bash
+# 管理画面 → 設定画面へ 302（Location が /settings/two_factor/setup）
+curl -s -D - -o /dev/null -b <cookie> http://<サーバー>/ja/admin | grep -E "HTTP/|Location"
+```
+
+> 既存の管理画面 request spec は「2FA 設定済みの管理者」を用意していないため、
+> テストでは `spec/support/admin_two_factor_enforcement.rb` が既定で強制を無効に
+> している。必須化の振る舞いは、明示的に有効化している上記 2 つの spec が見る。
+
+---
+
+## 12. 関連ドキュメント
 
 - Issue #120: 公開前のセキュリティ強化（本ガイドの元 Issue）
 - Issue #121: ドメイン確定・TLS 化（`FORCE_SSL` と Caddyfile の切替）
@@ -731,11 +962,28 @@ cd client && npm audit --package-lock-only
   ロールバック先の互換性、Remember Me の Cookie 値の `:json` 往復）
 - 検証 spec（Issue #162）: `spec/requests/legacy_surfaces_spec.rb`
   （`/test_design/:page` が 404 になること、`page` パラメータで任意テンプレート
+  描画できないこと）
+  描画できないこと）
+- Issue #152: 会員・ゲスト購入の不正ログイン対策（本ガイドの「9.」）
+  - 検証 spec: `spec/requests/sign_in_alert_spec.rb`（新しい端末の通知）、
+    `spec/models/person_login_device_spec.rb`（判定と記録）、
+    `spec/requests/account_reauth_spec.rb`（属性変更の再認証）、
+    `spec/requests/auth_rate_limit_spec.rb`（登録・再設定・2FA のレート制限）、
+    `spec/requests/guest_purchase_spec.rb`（ゲスト購入が無いこと）
+- Issue #190: 管理者の二段階認証必須化（本ガイドの「10.」）
+  - 検証 spec: `spec/requests/admin_two_factor_enforcement_spec.rb`（管理画面の
+    入口での強制）、`spec/services/admin_two_factor_policy_spec.rb`（判定）、
+    `spec/controllers/two_factor_settings_controller_spec.rb`（設定の開始・
+    リカバリーコードの再発行）、`spec/models/person_two_factor_authentication_spec.rb`
+  - `spec/support/admin_two_factor_enforcement.rb`: 既存の管理画面 request spec は
+    2FA 設定済みの管理者を用意していないため、テストの既定では強制を無効にする
   を描画できないこと）
 - 検証 spec（Issue #157）: `spec/services/remote_image_fetcher_spec.rb`
   （画像 URL のスキーム・解決先の検証）、`spec/models/transaction_spec.rb`
   （並び順の whitelist）、`spec/views/community_memberships/confirmation_form_spec.rb`
   （確認待ちメールアドレスのエスケープ）
 - Issue #157: 本節（脆弱性管理・セキュアコーディングの棚卸し）の元 Issue
-- Issue #160: Brakeman / bundler-audit / Dependabot の CI ゲート（未実装）
+- Issue #160: Brakeman / bundler-audit / Dependabot の CI ゲート（#160 で実装し本番適用済み。
+  現在は `brakeman` 0 warnings / `bundler-audit` 0 件）
+- Issue #192: `t_html` への集約と SQL バインドで、brakeman の警告 15 件を解消（本節の 9.）
 - Issue #165 / #166: client の依存更新、見送った gem と brakeman の Weak の棚卸し

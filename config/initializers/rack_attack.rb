@@ -159,6 +159,69 @@ class Rack::Attack
     end
   end
 
+  ### ログイン以外の「資格情報を扱う入口」の制限（Issue #152） ###
+
+  # ログイン試行だけが総当たりの入口ではない。会員登録（大量のアカウント作成）、
+  # パスワード再設定（メール送信の踏み台）、二段階認証のコード入力（パスワードを
+  # 得た後のコード総当たり）にも上限を置く。
+  #
+  # いずれも IP 単位で数える。ログイン試行のキー（`session/ip`）とは別なので、
+  # 登録の失敗がログインの枠を消費することはない。
+
+  # 会員登録（POST /people）。ロケール接頭辞付き（/ja/people）も同じ経路。
+  #
+  # 入力ミスで送り直す人がいるため、ログイン試行（10 回 / 20 秒）よりは緩く、
+  # 大量のアカウント作成は進まない水準にする。
+  SIGNUP_LIMIT = 10
+  SIGNUP_PERIOD = 10.minutes
+
+  # パスワード再設定メールの送信要求。1 回で 1 通のメールが飛ぶ（メール送信の
+  # 踏み台にされる）ため、登録より厳しくする。ログイン画面の「パスワードを
+  # お忘れですか」（POST .../sessions/request_new_password）と Devise の
+  # POST .../people/password の両方を受ける。
+  PASSWORD_RESET_LIMIT = 5
+  PASSWORD_RESET_PERIOD = 10.minutes
+  PASSWORD_RESET_PATH_PATTERN = %r{/(?:sessions/request_new_password|people/password)\z}
+
+  # 二段階認証のコード入力（POST .../login/two_factor）。
+  # TwoFactorLogin の試行制限はセッション単位なので、ログインをやり直せば
+  # 数え直せてしまう。IP 単位の上限を重ねる。
+  TWO_FACTOR_LIMIT = 10
+  TWO_FACTOR_PERIOD = 5.minutes
+
+  def self.signup_path?(req)
+    req.post? && req.path.to_s.end_with?('/people')
+  end
+
+  def self.password_reset_path?(req)
+    req.post? && PASSWORD_RESET_PATH_PATTERN.match?(req.path.to_s)
+  end
+
+  def self.two_factor_path?(req)
+    req.post? && req.path.to_s.end_with?('/login/two_factor')
+  end
+
+  # Key: "rack::attack:#{Time.now.to_i/:period}:signup/ip:#{ip}"
+  throttle('signup/ip',
+           :limit => Rack::Attack::SIGNUP_LIMIT,
+           :period => Rack::Attack::SIGNUP_PERIOD) do |req|
+    req.env['action_dispatch.remote_ip'].to_s if Rack::Attack.signup_path?(req)
+  end
+
+  # Key: "rack::attack:#{Time.now.to_i/:period}:password_reset/ip:#{ip}"
+  throttle('password_reset/ip',
+           :limit => Rack::Attack::PASSWORD_RESET_LIMIT,
+           :period => Rack::Attack::PASSWORD_RESET_PERIOD) do |req|
+    req.env['action_dispatch.remote_ip'].to_s if Rack::Attack.password_reset_path?(req)
+  end
+
+  # Key: "rack::attack:#{Time.now.to_i/:period}:two_factor/ip:#{ip}"
+  throttle('two_factor/ip',
+           :limit => Rack::Attack::TWO_FACTOR_LIMIT,
+           :period => Rack::Attack::TWO_FACTOR_PERIOD) do |req|
+    req.env['action_dispatch.remote_ip'].to_s if Rack::Attack.two_factor_path?(req)
+  end
+
   # Blocklist from Rails cache. See
   # https://github.com/kickstarter/rack-attack/wiki/Advanced-Configuration
   # Our implementation relies on redis cache for O(1) complexity in checking blocks

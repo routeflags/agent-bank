@@ -25,6 +25,7 @@
 #  last_sign_in_at                    :datetime
 #  current_sign_in_ip                 :string(255)
 #  last_sign_in_ip                    :string(255)
+#  last_sign_in_user_agent            :string(255)
 #  password_salt                      :string(255)
 #  given_name                         :string(255)
 #  family_name                        :string(255)
@@ -77,7 +78,11 @@ require 'rest_client'
 require "open-uri"
 
 # This class represents a person (a user of Sharetribe).
-class Person < ApplicationRecord
+#
+# `Metrics/ClassLength` は Sharetribe 由来のこのクラスでは既に上限に達している。
+# LoginDevice（Issue #152 のログイン端末の記録）を include する 1 行で超過する
+# ため、PersonMailer と同じく明示的に無効にする。クラスの分割は別タスク。
+class Person < ApplicationRecord # rubocop:disable Metrics/ClassLength
 
   include ErrorsHelper
   include ApplicationHelper
@@ -86,6 +91,7 @@ class Person < ApplicationRecord
   include OtpAuthenticatable
   include TwoFactorAuthentication
   include ImageAttachmentValidation
+  include LoginDevice
 
   self.primary_key = "id"
 

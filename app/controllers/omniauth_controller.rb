@@ -54,7 +54,12 @@ class OmniauthController < ApplicationController
       return start_two_factor_login(service.person) if service.person.two_factor_enabled?
 
       flash[:notice] = t("devise.omniauth_callbacks.success", kind: service.provider_name)
-      sign_in_and_redirect service.person, :event => :authentication
+      # `sign_in_and_redirect` ではなく、ログイン後の記録を挟んでから
+      # 同じリダイレクト先へ進む（Issue #152）。
+      sign_in service.person, :event => :authentication
+      SignInAlert.record_and_notify(person: service.person, request: request,
+                                    community: @current_community)
+      redirect_to after_sign_in_path_for(service.person)
     elsif service.no_ominauth_email?
       flash[:error] = t("layouts.notifications.could_not_get_email_from_social_network", provider: service.provider_name)
       redirect_to sign_up_path and return
@@ -65,6 +70,8 @@ class OmniauthController < ApplicationController
       @new_person = service.create_person
 
       sign_in(:person, @new_person)
+      SignInAlert.record_and_notify(person: @new_person, request: request,
+                                    community: @current_community)
       flash[:notice] = t("layouts.notifications.login_successful", person_name: view_context.link_to(PersonViewUtils.person_display_name_for_type(@new_person, "first_name_only"), person_path(@new_person))).html_safe
 
 

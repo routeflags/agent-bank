@@ -58,13 +58,28 @@ module TwoFactorAuthentication
     return false unless two_factor_setup_in_progress?
     return false unless verify_otp(code)
 
-    recovery_codes = Array.new(RECOVERY_CODE_COUNT) { self.class.generate_recovery_code }
+    recovery_codes = new_recovery_codes
     update!(
       otp_required_for_login: true,
       otp_setup_in_progress: false,
-      otp_recovery_code_digests: recovery_codes.map { |recovery_code| self.class.digest_recovery_code(recovery_code) }.to_json,
+      otp_recovery_code_digests: encode_recovery_codes(recovery_codes),
       otp_consumed_timestep: nil
     )
+    recovery_codes
+  end
+
+  # Issues a new set of recovery codes and invalidates the old ones.
+  #
+  # Requires a working second factor (a TOTP code or one of the unused recovery
+  # codes), so the list can only be replaced by somebody who can already sign
+  # in. The secret is not touched: a lost authenticator is handled by disabling
+  # and enabling the second factor again, which generates a new secret.
+  def regenerate_two_factor_recovery_codes!(code)
+    return false unless two_factor_enabled?
+    return false unless verify_two_factor_code(code)
+
+    recovery_codes = new_recovery_codes
+    update!(otp_recovery_code_digests: encode_recovery_codes(recovery_codes))
     recovery_codes
   end
 
@@ -133,6 +148,14 @@ module TwoFactorAuthentication
   def recovery_code_digests
     raw = self[:otp_recovery_code_digests]
     raw.present? ? JSON.parse(raw) : []
+  end
+
+  def new_recovery_codes
+    Array.new(RECOVERY_CODE_COUNT) { self.class.generate_recovery_code }
+  end
+
+  def encode_recovery_codes(recovery_codes)
+    recovery_codes.map { |code| self.class.digest_recovery_code(code) }.to_json
   end
 
   module ClassMethods
