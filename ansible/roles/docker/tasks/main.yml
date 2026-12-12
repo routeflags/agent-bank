@@ -129,3 +129,6 @@
   ansible.builtin.debug:
     # 未導入なら空文字になる（failed_when: false のため）。
     msg: "{{ docker_versions.results | map(attribute='stdout') | map('trim') | list }}"
+
+- name: ディスク管理（Issue #183）
+  ansible.builtin.import_tasks: prune.yml

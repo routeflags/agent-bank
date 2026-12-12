@@ -1,0 +1,13 @@
+[Unit]
+Description=Prune Docker build cache and dangling images (Issue #183)
+Documentation=file:/opt/agent-bank/ansible/README.md
+
+[Service]
+Type=oneshot
+# 消す対象を列挙する（system prune は使わない）。
+#  - builder: 7日より古いビルドキャッシュだけ
+#  - image: タグ無し（dangling）だけ。タグ付き・使用中は残す
+ExecStart=/usr/bin/docker builder prune --force --filter until={{ docker_prune_builder_until }}
+ExecStart=/usr/bin/docker image prune --force
+Nice=10
+IOSchedulingClass=idle

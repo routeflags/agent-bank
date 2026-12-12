@@ -1,0 +1,11 @@
+[Unit]
+Description=Weekly Docker prune (Issue #183)
+
+[Timer]
+OnCalendar={{ docker_prune_on_calendar }}
+# 停止していた時間帯があれば起動後に 1 回走らせる。
+Persistent=true
+RandomizedDelaySec=10m
+
+[Install]
+WantedBy=timers.target

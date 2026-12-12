@@ -1,0 +1,14 @@
+---
+# daemon.json の書き換えは docker の再読み込みが必要（SIGHUP）。
+# コンテナは止まらない。
+
+- name: docker を再読み込みする
+  ansible.builtin.systemd:
+    name: docker
+    state: reloaded
+  when: not ansible_check_mode
+
+- name: systemd のユニット定義を再読み込みする
+  ansible.builtin.systemd:
+    daemon_reload: true
+  when: not ansible_check_mode

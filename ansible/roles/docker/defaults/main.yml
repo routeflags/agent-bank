@@ -30,3 +30,19 @@ docker_conflicting_packages:
   - docker.io
   - docker-compose-v2
   - podman-docker
+
+# --- ディスク管理（Issue #183） ---
+# 実態（2026-12-12）: build cache 17.97GB（うち約 12GB 回収可）、未使用イメージ
+# mysql:8.4 が 1.12GB、/etc/docker/daemon.json なし。
+# 既定では何もしない。明示的に有効化したときだけ timer を置く。
+docker_prune_enabled: false
+# 週次（日曜 4:10）。clamav のスキャン（日曜 4:30）と重ならない時刻。
+docker_prune_on_calendar: "Sun *-*-* 04:10:00"
+# build cache は「7日より古いもの」だけ消す（直近のビルドは残す）。
+docker_prune_builder_until: 168h
+# daemon.json の既定ログ上限（compose 側の設定と同じ値に揃える）。
+docker_daemon_json_enabled: true
+docker_daemon_log_max_size: 10m
+docker_daemon_log_max_file: "3"
+docker_prune_service: docker-prune.service
+docker_prune_timer: docker-prune.timer

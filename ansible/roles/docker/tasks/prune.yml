@@ -1,0 +1,80 @@
+---
+# Docker のディスク整理（Issue #183）。
+#
+# 消すもの:
+#   - build cache のうち `docker_prune_builder_until`（既定 7 日）より古いもの
+#   - dangling イメージ（タグが無く、どのコンテナも使っていないもの）
+#
+# 消さないもの:
+#   - タグ付きイメージ（使用中だけでなく、明示的にタグを付けて保持しているもの）
+#   - ボリューム（mysql_data / redis_data / public_system / caddy_data を消すと
+#     サービスが壊れる）
+#   - 使用中のコンテナ
+#
+# `docker system prune -a --volumes` のような「全部消す」コマンドは使わない。
+
+- name: /etc/docker を作る
+  ansible.builtin.file:
+    path: /etc/docker
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: docker_daemon_json_enabled
+
+- name: デーモンの既定ログ上限を書く（compose 側と同じ値）
+  ansible.builtin.template:
+    src: daemon.json.j2
+    dest: /etc/docker/daemon.json
+    owner: root
+    group: root
+    mode: "0644"
+    # 壊れた JSON を置くと docker が起動しないため、必ず検証する。
+    validate: "python3 -c 'import json,sys; json.load(open(sys.argv[1]))' %s"
+  when: docker_daemon_json_enabled
+  notify: docker を再読み込みする
+
+- name: 整理用のサービステンプレートを配置する
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "/etc/systemd/system/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - { src: docker-prune.service.j2, dest: docker-prune.service }
+    - { src: docker-prune.timer.j2, dest: docker-prune.timer }
+  loop_control:
+    label: "{{ item.dest }}"
+  when: docker_prune_enabled
+  notify: systemd のユニット定義を再読み込みする
+
+- name: 整理用タイマーを有効化する
+  ansible.builtin.systemd:
+    name: "{{ docker_prune_timer }}"
+    enabled: true
+    state: started
+  when:
+    - docker_prune_enabled
+    - not ansible_check_mode
+
+- name: 整理用タイマーを止める（無効化されたときの後片付け）
+  ansible.builtin.systemd:
+    name: "{{ docker_prune_timer }}"
+    enabled: false
+    state: stopped
+  when:
+    - not docker_prune_enabled
+    - not ansible_check_mode
+  failed_when: false
+
+- name: ディスク使用量（実行前の確認用）
+  ansible.builtin.command: docker system df
+  register: docker_df
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: ディスク使用量を表示する
+  ansible.builtin.debug:
+    var: docker_df.stdout_lines
+  when: not ansible_check_mode

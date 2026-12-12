@@ -1004,7 +1004,51 @@ sudo sed -i -E 's/^([[:space:]]*)rotate[[:space:]]+26[[:space:]]*$/\1rotate 4/' 
 
 ---
 
-## 12. アプリ反映（`app.yml`）
+## 12. Docker のディスク管理（Issue #183 / タグ `docker`）
+
+`/var/lib/docker` の肥大を週次で抑える。**既定では何もしない**（`docker_prune_enabled: false`）。
+
+| 実測（2026-12-12） | 値 |
+|---|---|
+| build cache | 17.97GB（うち約 12GB 回収可） |
+| 未使用イメージ | `mysql:8.4` 1.12GB |
+| `/var/lib/docker` | 5.9GB → 適用後 6.0GB（prune で 4GB 回収、disk 使用 30G → 26G） |
+
+### 消すもの／消さないもの
+
+| 対象 | 扱い |
+|---|---|
+| build cache（`until=168h` より古い） | 消す |
+| dangling イメージ（タグ無し） | 消す |
+| タグ付きイメージ | 残す（使用中でなくても、明示的に保持しているものは消さない） |
+| ボリューム | 残す（`mysql_data` / `redis_data` / `public_system` / `caddy_data`） |
+
+`docker system prune -a --volumes` は使わない（使用中を含めて消える）。
+
+### 実行
+
+```bash
+# 1) 差分を見る（daemon.json の新規作成と /etc/docker だけ）
+ansible-playbook playbooks/site.yml --tags docker --check --diff
+
+# 2) 適用（timer を置く）
+ansible-playbook playbooks/site.yml --tags docker -e docker_prune_enabled=true
+
+# 3) 初回を手で 1 回（12GB 前後の削除。事前に docker system df を取る）
+sudo docker system df
+sudo systemctl start docker-prune.service
+sudo docker system df
+```
+
+既定のスケジュールは日曜 4:10（ClamAV の週次スキャン 4:30 と重ならない）。`RandomizedDelaySec=10m`、`Persistent=true`。
+
+### daemon.json
+
+`/etc/docker/daemon.json` に `log-opts`（`max-size: 10m` / `max-file: 3`）を置き、compose 側の設定と同じ値に揃える。書き換え時は `systemctl reload docker`（コンテナは止まらない）。
+
+---
+
+## 13. アプリ反映（`app.yml`）
 
 `script/deploy_production.sh` と同じ流れを ansible にしたもの。今回そろえた点:
 
@@ -1040,7 +1084,7 @@ rsync は同じ内容を送る。`app.yml` は `app_domain` の有無に応じ�
 
 ---
 
-## 13. 実行順序と、実行してはいけないタイミング
+## 14. 実行順序と、実行してはいけないタイミング
 
 ### 順序
 
@@ -1076,7 +1120,7 @@ ansible-playbook playbooks/app.yml                   # 4. アプリの適用
 
 ---
 
-## 14. 本番で実行する前に（`--check --diff`）
+## 15. 本番で実行する前に（`--check --diff`）
 
 **本番 VPS には、このブランチの内容をまだ適用していない。** 適用は次の順で行う。
 
@@ -1129,7 +1173,7 @@ ansible-playbook playbooks/site.yml
 
 ---
 
-## 15. 検証の記録（本番未適用）
+## 16. 検証の記録（本番未適用）
 
 手元（macOS / ansible-core 2.17.14）と、使い捨ての Ubuntu 26.04
 コンテナ（systemd 起動・`--privileged`）で実施した。**本番 VPS には
@@ -1275,7 +1319,7 @@ logrotate が `insecure permissions` を出して 1 を返すため、検証で�
 
 ---
 
-## 16. ドメイン確定後の手順
+## 17. ドメイン確定後の手順
 
 オーナー向けの手順書は [`documents/guides/domain_setup.md`](../documents/guides/domain_setup.md)。
 ドメイン取得 → DNS → パケットフィルタ → `app_domain` 指定で反映 → `force_ssl=true`、の順。
@@ -1283,7 +1327,7 @@ logrotate が `insecure permissions` を出して 1 を返すため、検証で�
 
 ---
 
-## 17. 実態と違うまま残した点・未対応事項
+## 18. 実態と違うまま残した点・未対応事項
 
 ### ansible が実態に足す差分（適用すると変わる点）
 
