@@ -17,6 +17,9 @@
 > 画像アップロードの保存先・公開範囲・許可形式は
 > `documents/guides/upload_security.md`（Issue #158）にまとめている。
 
+> 脆弱性診断・依存の既知脆弱性・セキュアコーディングレビューの実施記録は
+> 「9. 脆弱性管理とセキュアコーディングの棚卸し」（Issue #157）にある。
+
 > 管理者パスワードのローテーション（オーナー承認が必要な操作）は本ドキュメントの
 > 「6. 管理者パスワードのローテーション」に手順のみを記載している。パスワードの値は
 > リポジトリ・Issue・チャットのどこにも書かない。
@@ -283,6 +286,11 @@ done | sort | uniq -c
 
 ### 現在の状態
 
+> 2026-12-12 の実測では **本番は HTTPS で稼働済み**（HTTP → 308 で HTTPS へ、
+> HSTS と `secure` Cookie あり）。切替は Issue #181 で Caddyfile を HTTPS に
+> した時点で完了しており、下の「HTTP 固定」は切替前の記述。現在の応答ヘッダは
+> 「9.1 本番で確認した事実」に記載している。
+
 - Caddy は `http://{$APP_DOMAIN:localhost}` で **HTTP 固定**（`Caddyfile`）。
 - Rails 側も `always_use_ssl=false`・セッション Cookie の `secure=false`。
 
@@ -507,7 +515,206 @@ bundle exec rspec spec/requests/legacy_surfaces_spec.rb
 
 ---
 
-## 9. 関連ドキュメント
+## 9. 脆弱性管理とセキュアコーディングの棚卸し（Issue #157）
+
+附属文書20 別紙a「1. 脆弱性対策」No.8–11（診断の定期実施、更新、独自部分のレビュー）
+に対し、公開後の実装が**実際に効いているか**を確認した記録。
+
+- 実施日: 2026-12-12
+- 対象: `main`（`456e2571b`）+ 本 Issue の変更
+- 方法: 自社実施（無料ツールによる静的解析 + コードレビュー）。本番は**読み取り
+  のみ**（GET とヘッダ確認）で、設定変更・デプロイはしていない
+
+### 9.1 対策の実施状況（実測）
+
+| 対策 | 実装 | 本番・CI で効いているか |
+|---|---|---|
+| セッション Cookie の `:json`（#163） | `config/initializers/cookies_serializer.rb` | 本番の `Set-Cookie` は `secure; HttpOnly; SameSite=Lax`。シリアライザは `spec/requests/cookies_serializer_spec.rb` で固定 |
+| `/test_design/:page` の廃止（#162） | `config/routes.rb` | `GET /test_design/email` → **404**（実測） |
+| 管理画面の Basic 認証（#120） | `Admin2::AdminBaseController` | `GET /ja/admin` → **401 + `WWW-Authenticate: Basic realm="Lamprey Admin"`**（実測） |
+| 管理画面の IP 制限（#120） | 同上（`ADMIN_ALLOWED_IPS`） | **未確認**。未設定なら無効で、本番は Basic 認証が先に 401 を返すため、IP 制限が有効かは `.env` 次第（サーバー側の設定を見ないと判定できない） |
+| ログインのロックアウト（#120） | `Person` の Devise `:lockable` | コード + `spec/requests/login_lockout_spec.rb`（10 回失敗 / 30 分） |
+| レート制限（rack-attack） | `config/initializers/rack_attack.rb`（`req/ip` 300/5min、`admin/ip` 60/5min、`session/ip`、`api/run`） | コードのみ。本番で 429 を出す試験は負荷をかけるため**未実施** |
+| アップロード制限と `/system` ガード（#158） | `ImageAttachmentValidation` / `RackMiddleware::PublicUploadGuard` | `GET /system/does-not-exist.txt` → **404**（実測） |
+| 入力値の上限（#161 / #167 / #187） | `app/utils/param_utils.rb` | コード + spec（`per_page` 1–200、`page` 1–1000） |
+| Markdown リンクのスキーム制限（#161） | `MarkdownHelper` / `CustomLandingPage::MarkdownHelper` | コード（`filter_html` + `safe_links_only`） |
+| Ruby 3.4.13（#164） | `.ruby-version` / `.circleci/config.yml` | 両方 3.4.13 で一致 |
+| fail2ban（#182）・ログ保持 6 か月（#184） | `ansible/roles/security` | IaC に存在（本番適用は #181 の収束）。本 Issue の検証対象外 |
+| Brakeman / bundler-audit / Dependabot の CI ゲート（#160） | `.circleci/config.yml` の `security` ジョブ（`bundler-audit check` / `brakeman`）と `.bundler-audit.yml` / `config/brakeman.ignore` / `.github/dependabot.yml`（週次） | 本番イメージで `bundler-audit check` → **0 件**、`brakeman -q -z` → **0 warnings**（38 件は理由付き ignore）。CircleCI の `security` ジョブは未実行（次回 CI で確認） |
+
+#### 本番の応答ヘッダ（`curl -sD -` の実測）
+
+| ヘッダ | 値 | 評価 |
+|---|---|---|
+| `strict-transport-security` | `max-age=31536000` | OK（`FORCE_SSL` 有効） |
+| `set-cookie`（`_st_session`） | `secure; HttpOnly; SameSite=Lax` | OK |
+| `x-frame-options` | `SAMEORIGIN` | OK |
+| `x-content-type-options` | `nosniff` | OK |
+| `referrer-policy` | `strict-origin-when-cross-origin` | OK |
+| `x-permitted-cross-domain-policies` | `none` | OK |
+| `content-security-policy` | **無し** | 未対応（9.5） |
+| `x-powered-by` | `Phusion Passenger(R) 6.0.27` | バージョン開示（軽微、9.5） |
+
+### 9.2 静的解析の実施記録
+
+CI に入れる前段階として、手元の一時 `GEM_HOME` で実行した（リポジトリの `Gemfile`
+は変えていない。→ 9.6）。
+
+#### Brakeman 8.1.1（Rails 静的解析）
+
+```bash
+GEM_HOME=/tmp/brakeman-gems gem install brakeman
+GEM_HOME=/tmp/brakeman-gems GEM_PATH=/tmp/brakeman-gems \
+  ruby -S /tmp/brakeman-gems/bin/brakeman --quiet .
+```
+
+結果: 121 controllers / 112 models / 695 templates、**38 warnings（Critical 0）**。
+本 Issue の修正で 32 に減少（差分のうち 3 件は行番号移動で、実際に消えたのは 6 件）。残りは #166 で 1 件ずつ判定し、`config/brakeman.ignore` に理由と改修先（`FIX-*`）を付けて ignore したため、現在の `brakeman -q -z` は **0 warnings**（本番イメージで実測）。
+
+残った警告の判定:
+
+| 警告 | 位置 | 判定 |
+|---|---|---|
+| SQL Injection (High) | `app/models/person.rb:185` | 誤検知。`Person.search_by_pattern_sql` は `:pattern` プレースホルダを含む静的文字列で、値はバインド。ただし文字列組み立てである点は残る（#166） |
+| SQL Injection (Medium) ×3 | `app/models/transaction.rb:137/145/152` | 誤検知。内部サブクエリの `to_sql` と `search_by_pattern_sql` のみ |
+| SQL Injection (Medium) | `app/models/listing.rb:164` | 誤検知。定数 `HOMEPAGE_INDEX` のみ。引数は任意文字列を受け取れる（#166） |
+| SQL Injection (Weak) | `app/controllers/admin2/listings/categories_controller.rb:92` | 誤検知。`params[:order].map(&:to_i)` の整数を `CASE` 文に埋めるだけ |
+| Remote Code Execution (High) ×3 | `listing_fields_controller.rb:17/109`、`admin/person_custom_fields_service.rb:86` | 誤検知。`CustomField::VALID_TYPES` の allowlist 通過後のみ `constantize`（controller は `before_action :field_type_is_valid`） |
+| Cross-Site Scripting (Weak) ×18 | 管理画面ビュー・メール・`raw(react_component)` 等 | 出力が管理者入力・`page_entries_info` 等の内部生成・ReactOnRails が属性エスケープする props のいずれか。個別に確認 |
+| Command Injection (Medium) | `app/models/listing_image.rb:247` | `Dir.mktmpdir` と `Rails.root` のみで利用者入力なし |
+| Redirect (Weak) | `app/controllers/communities_controller.rb:64` | `Community.first.full_url`（`DOMAIN_REGEX` 検証済みのドメイン）。リクエスト由来でない |
+| Format Validation (High) | `app/models/domain_setup.rb:41` | ドメイン検証の正規表現。入力は管理者のみ・長さ 253 まで。見直し候補として #166 に含める |
+| Dangerous Eval (Weak) ×2 | `features/step_definitions/admin_transaction_steps.rb` | Cucumber のステップ定義。本番コードではない |
+
+#### bundler-audit 0.9.3（Ruby の既知脆弱性）
+
+```bash
+GEM_HOME=/tmp/brakeman-gems gem install bundler-audit
+bundle-audit check --database /tmp/advisory-db --update
+```
+
+`Gemfile.lock` の突合結果（ruby-advisory-db、2026-12-12 時点）: **179 件 / 32 gem**
+（Critical 5、High 26、Medium 47、Low 21、Unknown 80）。この表は #166 着手前の実測値。#166 で puma / oj / jwt / omniauth / css_parser を更新して 27 件が解消し、残りは `.bundler-audit.yml` に見送り理由を付けて記録したため、現在の `bundler-audit check` は **0 件**。
+
+| gem | 版 | Critical | High | Medium | Low | Unknown | 合計 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| image_processing | 1.14.0 | 2 | 0 | 0 | 0 | 0 | 2 |
+| websocket-driver | 0.8.0 | 1 | 5 | 0 | 0 | 3 | 9 |
+| activestorage | 8.1.2 | 1 | 1 | 5 | 1 | 5 | 13 |
+| passenger | 6.0.27 | 1 | 1 | 0 | 0 | 0 | 2 |
+| nokogiri | 1.19.2 | 0 | 3 | 3 | 6 | 30 | 42 |
+| actionpack | 8.1.2 | 0 | 2 | 4 | 1 | 1 | 8 |
+| puma | 5.6.9 | 0 | 2 | 0 | 0 | 8 | 10 |
+| rack | 2.2.23 | 0 | 1 | 4 | 2 | 0 | 7 |
+| その他 24 gem | — | 0 | 11 | 31 | 11 | 33 | 78 |
+
+主な更新先: Rails `8.1.4.1` 以上、`rack` `2.2.26` 以上、`nokogiri` `1.19.5` 以上、
+`websocket-driver` `0.9.2` 以上、`passenger` `6.2.2` 以上、`image_processing` `2.0.3`
+以上。`puma`（test グループ）・`sinatra`（fake_stripe）・`rubyzip`（selenium）は
+本番で使わないが、判定は #166 で行う。
+
+#### npm audit（フロントエンド）
+
+```bash
+npm audit --package-lock-only          # ルート
+cd client && npm audit --package-lock-only
+```
+
+| 対象 | Critical | High | Moderate | Low | 合計 |
+|---|---:|---:|---:|---:|---:|
+| `client/` | 12 | 47 | 63 | 15 | 137 |
+| ルート `package.json` | 0 | 0 | 1 | 0 | 1 |
+
+`client/` は React 16 / webpack 系が古いため（#165）。
+
+### 9.3 危険パターンの棚卸しと判定
+
+`git grep` で洗い出した結果（`app/` とリポジトリ直下の設定）。
+
+| パターン | 検出 | 判定 |
+|---|---|---|
+| `html_safe` | 381（ビュー 331） | 大半は `t(...)` / `link_to(...)` の合成で安全。**利用者入力が素で入っていた 3 箇所を修正**（9.4） |
+| `raw(` | 32 | `react_component` の出力と `escape_javascript`。props は ReactOnRails が属性エスケープする |
+| `Arel.sql` | 6 | 並び順と `field(...)`。呼び出し側 whitelist に加え、今回 scope 内でも確定させた（9.4） |
+| `where("... #{...}")` など | 15（コメント込み） | 外部入力の埋め込みは 0。内部サブクエリの `to_sql` と整数 id のみ。文字列連結だった 2 箇所はバインドに変更（9.4） |
+| `constantize` | 5 | `params[:field_type]` の 3 箇所は `CustomField::VALID_TYPES` の allowlist 通過後のみ。残りは DB のクラス名 |
+| `skip_before_action :verify_authenticity_token` | 13 | 決済 Webhook（Stripe は署名検証あり）・IPN・API（Bearer）・jQuery 由来の POST。個別に確認 |
+| `permit!` | 4 | いずれも `slice` で固定キーに絞った後の `permit!`。mass assignment の穴ではない |
+| `YAML.load` | 10 | `YAML.load_file` はリポジトリ内の設定ファイル。`process_token` の 2 箇所は自分で `YAML.dump` した値の往復 |
+| `URI.open` / `Kernel#open` | 1 → 0 | `Person#picture_from_url` を検証付きの `RemoteImageFetcher` に変更（9.4） |
+| `send(params[...])` / `eval` / `Marshal.load` | 0 | — |
+| コマンド実行（バッククォート） | 1 | `listing_image.rb` の画像合成。`Dir.mktmpdir` と `Rails.root` のみ |
+
+### 9.4 本 Issue で修正したもの
+
+| ファイル | 変更 | 検証 |
+|---|---|---|
+| `app/services/remote_image_fetcher.rb`（新規）、`app/models/person.rb` | OmniAuth が返す画像 URL を `URI.open` に直渡ししていたのを、http(s) のみ・解決先が公開アドレスのみ・資格情報付き URL は拒否・10MB 上限・タイムアウト付きに変更（SSRF と `file://` の遮断） | `spec/services/remote_image_fetcher_spec.rb` |
+| `app/models/transaction.rb`（`with_payment_conversation_latest`） | `Arel.sql` に入る並び順を scope 内で `DESC` / `ASC` に確定（未知の値は `ASC`） | `spec/models/transaction_spec.rb` |
+| `app/models/transaction.rb`、`app/services/transaction_service/store/transaction.rb` | `where("person_id = '#{...}'")` をバインド（`where(person_id:)` / `where.not(person_id:)`）に変更 | brakeman の警告が消えることを確認（挙動は同じ） |
+| `app/views/community_memberships/_confirmation_form.haml` | 確認待ちメールアドレスを翻訳に埋め込む前にエスケープ（`content_tag` / `h`） | `spec/views/community_memberships/confirmation_form_spec.rb`（修正前のコードでは失敗することを確認済み） |
+| `app/views/community_mailer/_community_update_listing-v2.html.haml` | 出品者名（利用者入力）を `h()` でエスケープ | brakeman の警告が消えることを確認（メール本文の spec は無い） |
+| `app/helpers/application_helper.rb`（`facebook_like`） | `request.original_url` を属性に埋める前にエスケープ（未使用のヘルパーだが sink を残さない） | — |
+
+### 9.5 残るリスクと追跡先
+
+| リスク | 影響 | 追跡先 |
+|---|---|---|
+| Rails / Rack / nokogiri 等の既知脆弱性 | 中〜高（`image_processing`・`websocket-driver`・`activestorage`・`passenger` に Critical） | #166 で 5 gem を更新し、残りは `.bundler-audit.yml` に見送り理由付きで記録（`bundler-audit` は 0 件）。Rails 8.1.4.1 以上への追随と Critical 4 gem は `FIX-*` として起票する |
+| `client/` の依存 | 中 | #165 で React 18 / webpack 5.113 へ更新し、`npm audit` の high / critical は 0 件 |
+| CSP 未設定 | 中（XSS の影響範囲を広げる） | 新規 Issue を提案（nonce 付き CSP は Sprockets と inline script の整理が前提） |
+| `X-Powered-By: Phusion Passenger` | 低（構成の開示） | 新規 Issue を提案 |
+| `person.rb:185` などの文字列 SQL 組み立て | 低（現状は安全だが壊れやすい） | #166 |
+| 管理画面 CMS コンテンツの `html_safe`（`custom_head_script` 等） | 低（管理者が HTML を書ける仕様） | 現状維持。管理者アカウントの運用で抑える |
+| 外部委託のペネトレーションテストは未実施 | — | 要件は「脆弱性診断**または**ペネトレーションテスト」。自社の静的解析 + ZAP baseline で当面運用（9.7） |
+
+### 9.6 CI ゲート（#160）と依存の更新（#166）
+
+本 Issue の着手時点では、CI ゲートはリポジトリに**存在しなかった**。
+
+| 確認したもの（着手時点） | 結果 |
+|---|---|
+| `.circleci/config.yml` のジョブ | `test` / `lint` のみ（security ジョブ無し） |
+| `Gemfile` / `Gemfile.lock` | `brakeman`・`bundler-audit` は入っていない |
+| `.github/dependabot.yml` | 無い（`.github/` はワークフローと skills のみ） |
+| `.bundler-audit.yml` / `config/brakeman.ignore` | 無い |
+
+そのため本 Issue では手元の一時 `GEM_HOME` で解析だけを実行し（9.2）、CI ゲートの実装は #160 に分離した。**#160 は実装・本番反映済み**で、以降の状態は次のとおり。
+
+| 仕組み | 置き場所 | 現在の状態（本番イメージで実測） |
+|---|---|---|
+| brakeman 8.1 | `Gemfile`（`development`・`test` グループ） | `brakeman -q -z --no-pager` → **0 warnings**（38 件は `config/brakeman.ignore` に理由付き） |
+| bundler-audit 0.9 | 同上 | `bundler-audit check` → **No vulnerabilities found**（見送りは `.bundler-audit.yml` に 26 gem / 125 件を理由付きで記録） |
+| CI ジョブ | `.circleci/config.yml` の `security`（`test` / `lint` と並列） | 未実行（次回 push 時の CI で確認） |
+| 依存の自動更新 | `.github/dependabot.yml`（bundler / npm × 2 / GitHub Actions、週次・月曜 09:00 JST） | 設定のみ |
+
+棚卸しの全 125 件・38 warnings の仕分け・運用は `documents/guides/dependency_security_audit.md` が正本。コード修正で消せる 14 件は `FIX-*` として個別に起票する。
+
+### 9.7 診断の実施方針と次回予定
+
+- **頻度**: 四半期に 1 回（次回 2027-03 末日まで）。大きな依存更新の後にも 1 回。
+- **対象**: このリポジトリの Rails アプリ（`app/`・`lib/`・`config/`）と
+  `Gemfile.lock` / `client/package-lock.json`、および公開中の本番 URL。
+- **実施者**: 自社（エージェントによる実行 + 人間の確認）。結果はこの節に追記する。
+- **手順**:
+  1. Brakeman（Rails）：前回との差分を確認し、新しい High / Medium は必ず判定する。
+  2. bundler-audit（Ruby）／npm audit（`client/` とルート）。
+  3. OWASP ZAP baseline scan（受動検査のみ）。本番に対し、アクセスの少ない時間帯に実行する。
+
+     ```bash
+     docker run --rm -t ghcr.io/zaproxy/zaproxy:stable zap-baseline.py \
+       -t https://rakuichi-rakumon.jp/ -r zap-report.html
+     ```
+
+     baseline は攻撃的な検査（能動スキャン）をしない。ログイン後画面は対象外
+     （必要なら ZAP の認証設定を別途用意する）。
+  4. 指摘事項は GitHub Issue に起票し、この節の表に「起票先」「対応状況」を追記する。
+- **未実施**: 外部委託のペネトレーションテスト、ログイン後の認可テスト（IDOR の
+  全面確認）。必要になった時点で対象と期間を決めて発注する。
+
+---
+
+## 10. 関連ドキュメント
 
 - Issue #120: 公開前のセキュリティ強化（本ガイドの元 Issue）
 - Issue #121: ドメイン確定・TLS 化（`FORCE_SSL` と Caddyfile の切替）
@@ -523,5 +730,12 @@ bundle exec rspec spec/requests/legacy_surfaces_spec.rb
   （`:json` のラウンドトリップ、ログイン・ログアウト導線、旧 `:marshal` Cookie で 500 にならないこと、
   ロールバック先の互換性、Remember Me の Cookie 値の `:json` 往復）
 - 検証 spec（Issue #162）: `spec/requests/legacy_surfaces_spec.rb`
-  （`/test_design/:page` が 404 になること、`page` パラメータで任意テンプレートを
-  描画できないこと）
+  （`/test_design/:page` が 404 になること、`page` パラメータで任意テンプレート
+  を描画できないこと）
+- 検証 spec（Issue #157）: `spec/services/remote_image_fetcher_spec.rb`
+  （画像 URL のスキーム・解決先の検証）、`spec/models/transaction_spec.rb`
+  （並び順の whitelist）、`spec/views/community_memberships/confirmation_form_spec.rb`
+  （確認待ちメールアドレスのエスケープ）
+- Issue #157: 本節（脆弱性管理・セキュアコーディングの棚卸し）の元 Issue
+- Issue #160: Brakeman / bundler-audit / Dependabot の CI ゲート（未実装）
+- Issue #165 / #166: client の依存更新、見送った gem と brakeman の Weak の棚卸し

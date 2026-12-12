@@ -9,7 +9,7 @@
   %h2= t("sessions.confirmation_pending.account_confirmation_instructions_title_admin")
   %p= t("sessions.confirmation_pending.before_full_access_you_need_to_confirm_email")
   %p= t("sessions.confirmation_pending.before_confirmation_only_access_admin_dashboard", admin_dashboard_link: admin_dashboard_link).html_safe
-  %p= t("sessions.confirmation_pending.account_confirmation_instructions_admin", email_address: "<b>#{email_to_confirm}</b>", support_link: contact_support_link).html_safe
+  %p= t("sessions.confirmation_pending.account_confirmation_instructions_admin", email_address: content_tag(:b, email_to_confirm), support_link: contact_support_link).html_safe
 - else
   %p= t("sessions.confirmation_pending.account_confirmation_instructions")
 
@@ -20,7 +20,7 @@
     .form_field_container
       = form.button t("sessions.confirmation_pending.resend_confirmation_instructions"), :class => "resend_email_confirmation_button send_button"
 %p
-  = t("sessions.confirmation_pending.your_current_email_is", :email => email_to_confirm).html_safe
+  = t("sessions.confirmation_pending.your_current_email_is", :email => h(email_to_confirm)).html_safe
   = link_to t('sessions.confirmation_pending.change_email'), "#", :id => "mistyped_email_link", :class => "green_part_link"
   #password_forgotten
 

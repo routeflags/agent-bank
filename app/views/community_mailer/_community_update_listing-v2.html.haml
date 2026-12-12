@@ -6,7 +6,9 @@
 
   %td.email-listings-text{colspan: listing.listing_images.empty? ? '2' : '1', class: listing.listing_images.empty? ? 'no-padding' : ''}
     %small
-      - name_link = PersonViewUtils.person_display_name_for_type(listing.author, "first_name_only")
+      -# 名前は利用者の入力（given_name 等）なので、翻訳に埋め込む前にエスケープする
+      -# （素の文字列を html_safe すると、配信メールに HTML がそのまま入る。Issue #157）。
+      - name_link = h(PersonViewUtils.person_display_name_for_type(listing.author, "first_name_only"))
       = t("emails.community_updates.added_listing", name_link: name_link, default: t("emails.community_updates.added_listing", name_link: name_link)).html_safe
     = link_to listing_url(@url_params.merge({:id => listing.id})), target: "_blank", class: 'email-listings-title' do
       - if @show_listing_shape_label
