@@ -8,7 +8,7 @@
 
   %section.content-card-section
     %h2= t('admin2.domain.sharetribe_domain')
-    %p.ingress= t('admin2.domain.domain_adress', url: @presenter.domain_address).html_safe
+    %p.ingress= t_html('admin2.domain.domain_adress', url: @presenter.domain_address)
     .form-group
       = form.label :ident, t('admin2.domain.your_sharetribe_domain')
       .input-group

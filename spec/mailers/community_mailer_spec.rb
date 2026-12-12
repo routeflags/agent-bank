@@ -12,6 +12,22 @@ describe "CommunityMailer", type: :mailer do
   include(EmailSpec::Helpers)
   include(EmailSpec::Matchers)
 
+  # メール本文のビューはコントローラと違ってアプリのヘルパーを全部は持たない。
+  # `helper :translation` を外すと本文の描画が `NoMethodError` で死ぬので、ここで固定する
+  # （Issue #192。レイアウトは webpack の成果物を必要とするため、本文のレンダリング
+  # ではなくヘルパーの結線を見る）。
+  describe "view helpers" do
+    it "exposes the escaping translation helper" do
+      html = CommunityMailer.new.view_context.t_html(
+        "emails.community_updates.added_listing",
+        name_link: "<script>alert(1)</script>"
+      )
+
+      expect(html).to include("&lt;script&gt;alert(1)&lt;/script&gt;")
+      expect(html).not_to include("<script>")
+    end
+  end
+
   describe "#community_updates" do
 
     before(:each) do

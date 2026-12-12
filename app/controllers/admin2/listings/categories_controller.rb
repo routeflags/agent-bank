@@ -83,13 +83,20 @@ module Admin2::Listings
       @category = @current_community.categories.find_by_url_or_id(params[:id])
     end
 
+    # 並び順（配列の index）を `sort_priority` に書き込む。
+    #
+    # CASE 式を値の文字列連結で組み立てていたが、SQL 文字列には値を 1 つも通さない
+    # 形にする（整数化した値を ActiveRecord のバインドで渡す。Issue #192）。
     def order_categories!(sort_priorities)
-      base =  "sort_priority = CASE id\n"
-      update_statements = sort_priorities.reduce(base) do |sql, (cat_id, priority)|
-        sql + "WHEN #{cat_id} THEN #{priority}\n"
+      Category.transaction do
+        sort_priorities.each do |cat_id, priority|
+          id = Integer(cat_id, exception: false)
+          sort_priority = Integer(priority, exception: false)
+          next if id.nil? || sort_priority.nil?
+
+          @current_community.categories.where(id: id).update_all(sort_priority: sort_priority)
+        end
       end
-      update_statements += "END"
-      @current_community.categories.update_all(update_statements)
     end
 
     def category_params

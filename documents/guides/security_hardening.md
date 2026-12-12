@@ -540,7 +540,7 @@ bundle exec rspec spec/requests/legacy_surfaces_spec.rb
 | Markdown リンクのスキーム制限（#161） | `MarkdownHelper` / `CustomLandingPage::MarkdownHelper` | コード（`filter_html` + `safe_links_only`） |
 | Ruby 3.4.13（#164） | `.ruby-version` / `.circleci/config.yml` | 両方 3.4.13 で一致 |
 | fail2ban（#182）・ログ保持 6 か月（#184） | `ansible/roles/security` | IaC に存在（本番適用は #181 の収束）。本 Issue の検証対象外 |
-| Brakeman / bundler-audit / Dependabot の CI ゲート（#160） | `.circleci/config.yml` の `security` ジョブ（`bundler-audit check` / `brakeman`）と `.bundler-audit.yml` / `config/brakeman.ignore` / `.github/dependabot.yml`（週次） | 本番イメージで `bundler-audit check` → **0 件**、`brakeman -q -z` → **0 warnings**（38 件は理由付き ignore）。CircleCI の `security` ジョブは未実行（次回 CI で確認） |
+| Brakeman / bundler-audit / Dependabot の CI ゲート（#160） | `.circleci/config.yml` の `security` ジョブ（`bundler-audit check` / `brakeman`）と `.bundler-audit.yml` / `config/brakeman.ignore` / `.github/dependabot.yml`（週次） | 本番イメージで `bundler-audit check` → **0 件**、`brakeman -q -z` → **0 warnings**（23 件は理由付き ignore。うち実リスク由来の 15 件は #192 でコード修正して削除）。CircleCI の `security` ジョブは未実行（次回 CI で確認） |
 
 #### 本番の応答ヘッダ（`curl -sD -` の実測）
 

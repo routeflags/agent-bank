@@ -53,4 +53,23 @@ module TranslationHelper
   rescue StandardError
     NewTranslationOrFallback.new
   end
+
+  # HTML を含む翻訳に値を埋め込むための唯一の入口。
+  #
+  # `t(...).html_safe` を直接呼ぶと、補間値（利用者の表示名・メールアドレス・管理者が
+  # 設定したドメインなど）がエスケープされないまま HTML として出力される。
+  # 補間値を含む翻訳を HTML として出すときは、値のエスケープを 1 箇所に寄せるため
+  # 必ずこのメソッドを通す（Issue #192）。
+  #
+  # - 補間値はエスケープしてから埋め込む。`link_to` などの `html_safe` な値は意図した
+  #   マークアップなのでそのまま通す（`ERB::Util.html_escape` は素通しする）。
+  # - 翻訳文字列そのものは locale 側で管理するマークアップを含む前提で `html_safe` を
+  #   返す。
+  # - `count:` など補間以外の I18n オプションはそのまま I18n に渡す。
+  def t_html(key, **options)
+    values = options.transform_values do |value|
+      value.is_a?(Integer) || value.is_a?(Symbol) ? value : ERB::Util.html_escape(value)
+    end
+    translate(key, **values).html_safe
+  end
 end

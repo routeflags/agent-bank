@@ -5,7 +5,7 @@
 - transaction = pr.transaction
 - listing_title = transaction.listing_title || t('admin.communities.transactions.not_available')
 - link = link_to_unless(transaction.listing.deleted, listing_title, listing_path(transaction.listing_id)) || listing_title
-- transaction_title = t('admin2.manage_transactions.transaction_for', link: link, transaction_id: transaction.id).html_safe
+- transaction_title = t_html('admin2.manage_transactions.transaction_for', link: link, transaction_id: transaction.id)
 
 .content-card-header
   = link_to t('admin2.manage_transactions.back_to_list'), admin2_transactions_reviews_manage_transactions_path(direction: :desc, sort: :last_activity), class: %i[content-card-header-title]

@@ -107,19 +107,6 @@
     {
       "warning_type": "SQL Injection",
       "warning_code": 0,
-      "fingerprint": "5033b66b4815727cc79040b60ae031ea9f9a959276fd8037b4b9d011e3e3a2db",
-      "check": "SQL",
-      "message": "Possible SQL injection",
-      "file": "app/models/transaction.rb",
-      "line": 122,
-      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
-      "code": "Arel.sql(\"GREATEST(COALESCE(transactions.last_transition_at, 0),\\n        COALESCE(conversations.last_message_at, 0)) #{sort_direction}\")",
-      "confidence": "Medium",
-      "note": "[誤検知] 補間している `sort_direction` は `Admin::TransactionsService#sort_direction` が `'asc'` / `'desc'` だけを返す whitelist。ただし `Arel.sql` に文字列補間で渡す形は将来の事故源なので、許容値の定数化（`Arel.sql` にリテラルを渡す）を提案する。（改修案: FIX-SQL-ORDER）"
-    },
-    {
-      "warning_type": "SQL Injection",
-      "warning_code": 0,
       "fingerprint": "5d966cc78f3c1ce0e08d4b08ea047e34b19668bf7f621ba641dd63d6c77a280f",
       "check": "SQL",
       "message": "Possible SQL injection",
@@ -144,19 +131,6 @@
       "note": "[誤検知] `Person.search_by_pattern_sql` の固定 SQL 断片を補間。`pattern` はバインド変数。"
     },
     {
-      "warning_type": "SQL Injection",
-      "warning_code": 0,
-      "fingerprint": "c64d82fa7dffa44c7d68684af3e95816becbf0cf5178808e47c0c09730b2bacc",
-      "check": "SQL",
-      "message": "Possible SQL injection",
-      "file": "app/models/transaction.rb",
-      "line": 359,
-      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
-      "code": "self.conversation.participations.where(\"person_id = '#{person_id}'\")",
-      "confidence": "Medium",
-      "note": "[別Issue/コード修正で消せる] `person_id` を文字列補間しており、呼び出し元が増えると注入経路になり得る。呼び出し元は現状 Ruby 側の整数 ID のみ。`where(person_id: person_id)` のバインドに置き換えれば警告は消える。（改修案: FIX-SQL-BIND）"
-    },
-    {
       "warning_type": "Cross-Site Scripting",
       "warning_code": 2,
       "fingerprint": "460ad012bc42fdbaf6bca4c6088265fbf2d493179f404a177279d18e1fa4a081",
@@ -168,19 +142,6 @@
       "code": "Invitation.invite_only_invitation_limit",
       "confidence": "Medium",
       "note": "[誤検知] JS に埋め込んでいるのは `invitation_limit`（整数の設定値）で、文字列のユーザー入力ではない。"
-    },
-    {
-      "warning_type": "SQL Injection",
-      "warning_code": 0,
-      "fingerprint": "c27dacdb5f6efdf6ea027cb70088bc17787bbafbb3bcab20cd4ff4547ff07f08",
-      "check": "SQL",
-      "message": "Possible SQL injection",
-      "file": "app/controllers/admin2/listings/categories_controller.rb",
-      "line": 92,
-      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
-      "code": "resolve_community.categories.update_all((sort_priorities.reduce(\"sort_priority = CASE id\\n\") do\n (sql + \"WHEN #{cat_id} THEN #{priority}\\n\")\n end + \"END\"))",
-      "confidence": "Weak",
-      "note": "[別Issue/コード修正で消せる] `update_all` の SQL を params 由来の `sort_priorities`（cat_id / priority）から組み立てている。手前で整数化していないため、値の作り方次第で注入できる（到達は管理者のみ）。整数化 + バインドに置き換える。（改修案: FIX-SQL-UPDATE）"
     },
     {
       "warning_type": "Redirect",
@@ -196,19 +157,6 @@
       "note": "[誤検知] マルチドメイン対応で、遷移先は DB 上のコミュニティドメイン。ユーザー入力ではなく `allow_other_host: true` は意図した指定。"
     },
     {
-      "warning_type": "SQL Injection",
-      "warning_code": 0,
-      "fingerprint": "df511889ea539a68c9ea596cb4d532258ec3fec0cbd6e0d2b44d829216f49569",
-      "check": "SQL",
-      "message": "Possible SQL injection",
-      "file": "app/services/transaction_service/store/transaction.rb",
-      "line": 127,
-      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
-      "code": "tx_model.conversation.participations.where(\"person_id != '#{person_id}'\")",
-      "confidence": "Weak",
-      "note": "[別Issue/コード修正で消せる] `person_id` を文字列補間している。呼び出し元は Ruby 側の整数 ID だが、`where(...)` のバインドに置き換えれば警告は消える。（改修案: FIX-SQL-BIND）"
-    },
-    {
       "warning_type": "Cross-Site Scripting",
       "warning_code": 2,
       "fingerprint": "1bde5f9d96d8d004cec3861f0a8d656c2d2a91b1f24491f5bad216e4cb53208c",
@@ -220,84 +168,6 @@
       "code": "page_entries_info(Listing::ListPresenter.new(resolve_community, (Person.find(UserService::API::AuthTokens.use_token_for_login(params[:auth])[:id]) or current_person), params, false).listings, :model =",
       "confidence": "Weak",
       "note": "[誤検知] `page_entries_info` は Rails 側で組み立てる安全な HTML。`.html_safe` は冗長なだけで外部入力の出口ではない（同型 6 件）。"
-    },
-    {
-      "warning_type": "Cross-Site Scripting",
-      "warning_code": 2,
-      "fingerprint": "5f5d20a6e1d6e000c9f7fbceb9e062a026e973a1bdb3cfcbcf4277aa6c74d352",
-      "check": "CrossSiteScripting",
-      "message": "Unescaped parameter value",
-      "file": "app/views/admin2/dashboard/index.haml",
-      "line": 11,
-      "link": "https://brakemanscanner.org/docs/warning_types/cross_site_scripting",
-      "code": "t(\"admin2.home.info_text\", :url => Admin::DomainsPresenter.new(:service => Admin::DomainsService.new(:community => resolve_community, :plan => request.env[:current_plan], :params => (params))).domain_",
-      "confidence": "Weak",
-      "note": "[別Issue/コード修正で消せる] `t(...).html_safe` にコミュニティのドメイン（管理者設定値）が入る。到達者は管理者。（改修案: FIX-XSS）"
-    },
-    {
-      "warning_type": "Cross-Site Scripting",
-      "warning_code": 2,
-      "fingerprint": "b165b83ae628fadcd3f01cb1152045fb490e4a17b26b9286a4e364f10d17f0e6",
-      "check": "CrossSiteScripting",
-      "message": "Unescaped parameter value",
-      "file": "app/views/admin2/general/domains/_header.haml",
-      "line": 4,
-      "link": "https://brakemanscanner.org/docs/warning_types/cross_site_scripting",
-      "code": "t(\"admin2.domain.domain_adress\", :url => Admin::DomainsPresenter.new(:service => Admin::DomainsService.new(:community => resolve_community, :plan => request.env[:current_plan], :params => (params))).d",
-      "confidence": "Weak",
-      "note": "[別Issue/コード修正で消せる] `t(...).html_safe` にコミュニティのドメイン（管理者設定値）が入る。到達者は管理者。（改修案: FIX-XSS）"
-    },
-    {
-      "warning_type": "Cross-Site Scripting",
-      "warning_code": 2,
-      "fingerprint": "26742de2da77981a86c1df4a0dde571f2576b2656d38294b0756d47e3af6c319",
-      "check": "CrossSiteScripting",
-      "message": "Unescaped parameter value",
-      "file": "app/views/admin2/general/domains/_step_0.haml",
-      "line": 12,
-      "link": "https://brakemanscanner.org/docs/warning_types/cross_site_scripting",
-      "code": "t(\"admin2.domain.domain_adress\", :url => Admin::DomainsPresenter.new(:service => Admin::DomainsService.new(:community => resolve_community, :plan => request.env[:current_plan], :params => (params))).d",
-      "confidence": "Weak",
-      "note": "[別Issue/コード修正で消せる] `t(...).html_safe` にコミュニティのドメイン（管理者設定値）が入る。到達者は管理者だが、補間値がエスケープされない型なので同じ改修で直す。（改修案: FIX-XSS）"
-    },
-    {
-      "warning_type": "Cross-Site Scripting",
-      "warning_code": 2,
-      "fingerprint": "63dce8baf65c1005d531b80dc32650bdfb3d085ffc00a8116c1cc59c29ba939d",
-      "check": "CrossSiteScripting",
-      "message": "Unescaped parameter value",
-      "file": "app/views/admin2/general/domains/_step_7.haml",
-      "line": 5,
-      "link": "https://brakemanscanner.org/docs/warning_types/cross_site_scripting",
-      "code": "t(\"admin2.domain.domain_used_info\", :url => Admin::DomainsPresenter.new(:service => Admin::DomainsService.new(:community => resolve_community, :plan => request.env[:current_plan], :params => (params))",
-      "confidence": "Weak",
-      "note": "[別Issue/コード修正で消せる] `t(...).html_safe` にコミュニティのドメイン（管理者設定値）が入る。到達者は管理者。（改修案: FIX-XSS）"
-    },
-    {
-      "warning_type": "Cross-Site Scripting",
-      "warning_code": 2,
-      "fingerprint": "76163ee7bb00417bfa33143173abd8000a58b09ca768eaed8b995ece452abd07",
-      "check": "CrossSiteScripting",
-      "message": "Unescaped parameter value",
-      "file": "app/views/admin2/general/domains/_step_7.haml",
-      "line": 11,
-      "link": "https://brakemanscanner.org/docs/warning_types/cross_site_scripting",
-      "code": "t(\"admin2.domain.your_marketplace_domain\", :url => Admin::DomainsPresenter.new(:service => Admin::DomainsService.new(:community => resolve_community, :plan => request.env[:current_plan], :params => (p",
-      "confidence": "Weak",
-      "note": "[別Issue/コード修正で消せる] `t(...).html_safe` にコミュニティのドメイン（管理者設定値）が入る。到達者は管理者。（改修案: FIX-XSS）"
-    },
-    {
-      "warning_type": "Cross-Site Scripting",
-      "warning_code": 2,
-      "fingerprint": "a404854cafc009ff9b812ba2906aeb54b1395211f09648bde275384e98a6e58a",
-      "check": "CrossSiteScripting",
-      "message": "Unescaped parameter value",
-      "file": "app/views/admin2/general/domains/_step_7.haml",
-      "line": 16,
-      "link": "https://brakemanscanner.org/docs/warning_types/cross_site_scripting",
-      "code": "t(\"admin2.domain.configured_successfully\", :domain => Admin::DomainsPresenter.new(:service => Admin::DomainsService.new(:community => resolve_community, :plan => request.env[:current_plan], :params =>",
-      "confidence": "Weak",
-      "note": "[別Issue/コード修正で消せる] `t(...).html_safe` にコミュニティのドメイン（管理者設定値）が入る。到達者は管理者。（改修案: FIX-XSS）"
     },
     {
       "warning_type": "Cross-Site Scripting",
@@ -328,19 +198,6 @@
     {
       "warning_type": "Cross-Site Scripting",
       "warning_code": 2,
-      "fingerprint": "16ef2475ac9fd3a1b9bca38e36b762685369bdd71bf7d3c159b6914538a5ded3",
-      "check": "CrossSiteScripting",
-      "message": "Unescaped parameter value",
-      "file": "app/views/admin2/transactions_reviews/conversations/show.haml",
-      "line": 19,
-      "link": "https://brakemanscanner.org/docs/warning_types/cross_site_scripting",
-      "code": "t(\"admin2.view_conversations.participants\", :starter => PersonViewUtils.person_display_name_for_type(Admin2::ConversationsService.new(:community => resolve_community, :params => (params)).conversation",
-      "confidence": "Weak",
-      "note": "[別Issue/コード修正で消せる] `t(...).html_safe` の補間値にユーザーが設定できる表示名（`PersonViewUtils.person_display_name_for_type`）が入る。I18n の補間はエスケープしない。（改修案: FIX-XSS）"
-    },
-    {
-      "warning_type": "Cross-Site Scripting",
-      "warning_code": 2,
       "fingerprint": "7ce9b53734d07508b396f68f730d3183401d72bfe6b294b4ffc74fe65045314c",
       "check": "CrossSiteScripting",
       "message": "Unescaped parameter value",
@@ -367,19 +224,6 @@
     {
       "warning_type": "Cross-Site Scripting",
       "warning_code": 2,
-      "fingerprint": "304067dfdafb7165f308e7d1b77ca6f6a8eb14b0ad68e628125e2de556d69a6c",
-      "check": "CrossSiteScripting",
-      "message": "Unescaped parameter value",
-      "file": "app/views/admin2/transactions_reviews/manage_transactions/show.haml",
-      "line": 16,
-      "link": "https://brakemanscanner.org/docs/warning_types/cross_site_scripting",
-      "code": "t(\"admin2.manage_transactions.transaction_for\", :link => ((link_to_unless(Admin2::TransactionsPresenter.new(params, Admin::TransactionsService.new(resolve_community, params, request.format, (Person.fi",
-      "confidence": "Weak",
-      "note": "[別Issue/コード修正で消せる] `t(...).html_safe` にユーザーが設定できる表示名が入る（メール本文）。（改修案: FIX-XSS）"
-    },
-    {
-      "warning_type": "Cross-Site Scripting",
-      "warning_code": 2,
       "fingerprint": "4786a87fdec988b2e181b2f3d205706a1289efbb4423d5c26d7832adc9b60f7a",
       "check": "CrossSiteScripting",
       "message": "Unescaped parameter value",
@@ -402,45 +246,6 @@
       "code": "initialize_comment(params, :author_id => (Person.find(UserService::API::AuthTokens.use_token_for_login(params[:auth])[:id]) or current_person).id, :community_id => resolve_community.id).listing.commen",
       "confidence": "Weak",
       "note": "[誤検知] `raw` で出しているのは `comments_count`（整数）。"
-    },
-    {
-      "warning_type": "Cross-Site Scripting",
-      "warning_code": 2,
-      "fingerprint": "309d2724e3c24c99f47858b5924bb86fd5baabce316e4a1874a17039242e63e1",
-      "check": "CrossSiteScripting",
-      "message": "Unescaped model attribute",
-      "file": "app/views/community_mailer/_community_update_listing-v2.html.haml",
-      "line": 10,
-      "link": "https://brakemanscanner.org/docs/warning_types/cross_site_scripting",
-      "code": "t(\"emails.community_updates.added_listing\", :name_link => PersonViewUtils.person_display_name_for_type((Unresolved Model).new.author, \"first_name_only\"), :default => t(\"emails.community_updates.added_",
-      "confidence": "Weak",
-      "note": "[別Issue/コード修正で消せる] `t(...).html_safe` に `link_to_unless` の出力を渡している。リンクを組み立てるために html_safe が必要な構造で、`link_to ... do` のブロックで組めば警告は消える。（改修案: FIX-XSS）"
-    },
-    {
-      "warning_type": "Cross-Site Scripting",
-      "warning_code": 2,
-      "fingerprint": "eee002979a8bd6fc18022e8a979fc1d4edce8b9d1aa754b4690515974dd85c83",
-      "check": "CrossSiteScripting",
-      "message": "Unescaped model attribute",
-      "file": "app/views/community_memberships/_confirmation_form.haml",
-      "line": 12,
-      "link": "https://brakemanscanner.org/docs/warning_types/cross_site_scripting",
-      "code": "t(\"sessions.confirmation_pending.account_confirmation_instructions_admin\", :email_address => (\"<b>#{(Person.find(UserService::API::AuthTokens.use_token_for_login(params[:auth])[:id]) or current_person",
-      "confidence": "Weak",
-      "note": "[別Issue/コード修正で消せる] `t(...).html_safe` に `\"<b>#{email_to_confirm}</b>\"` を渡しており、補間値がエスケープされない。（改修案: FIX-XSS）"
-    },
-    {
-      "warning_type": "Cross-Site Scripting",
-      "warning_code": 2,
-      "fingerprint": "17c70eba14a9c6df2f1a8b49c91de038249faa5199daa6ec8332fc6054873f96",
-      "check": "CrossSiteScripting",
-      "message": "Unescaped model attribute",
-      "file": "app/views/community_memberships/_confirmation_form.haml",
-      "line": 23,
-      "link": "https://brakemanscanner.org/docs/warning_types/cross_site_scripting",
-      "code": "t(\"sessions.confirmation_pending.your_current_email_is\", :email => (Person.find(UserService::API::AuthTokens.use_token_for_login(params[:auth])[:id]) or current_person).latest_pending_email_address(re",
-      "confidence": "Weak",
-      "note": "[別Issue/コード修正で消せる] `t(...).html_safe` の補間値に本人のメールアドレスが入る。（改修案: FIX-XSS）"
     },
     {
       "warning_type": "Cross-Site Scripting",

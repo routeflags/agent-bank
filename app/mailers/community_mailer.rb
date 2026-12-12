@@ -5,7 +5,9 @@ include TruncateHtmlHelper
 # rubocop:enable Style/MixinUsage
 
 class CommunityMailer < ActionMailer::Base
+  # メール本文でもビューと同じ翻訳ヘルパー（`t_html` など）を使う（Issue #192）。
   helper :markdown
+  helper :translation
 
   include MailUtils
 

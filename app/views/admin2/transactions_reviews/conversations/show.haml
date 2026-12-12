@@ -16,7 +16,7 @@
 .content-card-section-container
   %section.content-card-section
     %h2
-      = t("admin2.view_conversations.participants", starter: starter_name, author: recipient_name).html_safe
+      = t_html("admin2.view_conversations.participants", starter: starter_name, author: recipient_name)
     .conversation-parties-wrapper
       .conversation-party
         %p
