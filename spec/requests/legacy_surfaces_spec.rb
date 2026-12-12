@@ -2,7 +2,8 @@
 
 require 'spec_helper'
 
-# レガシー/周辺サーフェス（email_design / mercury images / admin2 order-types）のカバレッジ
+# レガシー/周辺サーフェス（mercury images / admin2 order-types）と、
+# Issue #162 で廃止した /test_design/:page の不在のカバレッジ
 describe "Legacy and peripheral surfaces", type: :request do
 
   around do |example|
@@ -26,10 +27,17 @@ describe "Legacy and peripheral surfaces", type: :request do
     get "http://#{@domain}/ja?auth=#{t}"
   end
 
-  # email_design#show — 任意テンプレート描画
-  it "renders an email design preview page" do
+  # /test_design/:page は Issue #162 で廃止した（`params[:page]` をテンプレート名に埋める
+  # 動的レンダリング経路）。HTTP の振る舞い（404）と、ルーティング表に
+  # `EmailDesignController` への経路が無いことの両方で固定する。
+  it "does not serve the removed test_design preview route" do
     get "http://#{@domain}/test_design/email"
-    expect(response.status).to eq(200)
+    expect(response.status).to eq(404)
+  end
+
+  it "has no route to the removed email design controller" do
+    controllers = Rails.application.routes.routes.map { |route| route.defaults[:controller] }
+    expect(controllers).not_to include("email_design")
   end
 
   # mercury/images#create — 画像JSON API

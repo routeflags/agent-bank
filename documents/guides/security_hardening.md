@@ -1,7 +1,7 @@
 # セキュリティ強化の運用ガイド（Issue #120）
 
 公開（80/443 の開放）前に必要なセキュリティ設定のうち、**コードで実装した部分**の
-有効化手順と確認方法をまとめる。対象は次の 3 点。
+有効化手順と確認方法をまとめる。対象は次のとおり。
 
 | 項目 | 実装 | 設定キー |
 |---|---|---|
@@ -11,6 +11,7 @@
 | 管理画面向けレート制限 | `config/initializers/rack_attack.rb` の `admin/ip` | （コード側で固定: 60req/5min per IP） |
 | TLS 強制とセッション Cookie の `secure` | `config/environments/production.rb` + `config/initializers/session_store.rb` | `FORCE_SSL`（または `APP_DOMAIN` に `https://`） |
 | セッション Cookie のシリアライザ | `config/initializers/cookies_serializer.rb` | （コード側で固定: `:json`。Issue #163） |
+| デバッグ用の `/test_design/:page` の廃止 | `config/routes.rb` から経路を削除（コントローラ・ビューも削除） | （設定なし。Issue #162） |
 
 > 管理者パスワードのローテーション（オーナー承認が必要な操作）は本ドキュメントの
 > 「6. 管理者パスワードのローテーション」に手順のみを記載している。パスワードの値は
@@ -457,7 +458,52 @@ bundle exec rspec spec/requests/cookies_serializer_spec.rb
 
 ---
 
-## 8. 関連ドキュメント
+## 8. デバッグ用経路 `/test_design/:page` の廃止（Issue #162）
+
+### 変更内容
+
+| 項目 | 値 |
+|---|---|
+| 変更日 | 2026-12-12 |
+| 変更ファイル | `config/routes.rb`（経路削除）、`app/controllers/email_design_controller.rb`（削除）、`app/views/email_design/email.html.haml`（削除） |
+| 変更 | `get "/test_design/:page" => "email_design#show"` を削除した。経路ごと廃止し、管理画面配下への移設（許可リスト検証）は採らない |
+| 理由 | `params[:page]` をテンプレート名に埋めて描画しており、brakeman の `Dynamic Render Path` の対象。認証なしで `app/views/email_design/` 配下のテンプレートを描画でき、本番を含む全環境で有効だった。参照元は自身の spec だけで、UI・ドキュメント・テスト送信導線からの利用が無く、残すと 404 を返す死んだ経路になる |
+| 適用方法 | 経路の削除なので web の再起動で反映（`docker compose -f compose.production.yaml up -d web`） |
+| 検証 spec | `spec/requests/legacy_surfaces_spec.rb`（`/test_design/...` が 404 になること） |
+
+### 影響
+
+- `/test_design/:page` は **404** になる（`ErrorsController#not_found`）。
+- 削除した `app/views/email_design/email.html.haml` は `layouts/email-v2` の見た目を
+  確認するための静的なモックで、実際のメールはここからは描画していなかった。
+  メールの見た目確認は開発環境の `/mail_view`（`MailPreview`。
+  `config/routes.rb` で `Rails.env.development?` のときだけ mount される）で
+  実メーラーを描画して行う。
+
+### 確認方法
+
+```bash
+# 経路が無いこと（404）
+curl -s -o /dev/null -w "%{http_code}\n" https://<サーバー>/test_design/email
+# => 404
+
+# テスト（経路の不在：HTTP 404 とルーティング表の両方）
+bundle exec rspec spec/requests/legacy_surfaces_spec.rb
+```
+
+### 残リスク
+
+- メールの見た目を本番相当のデータで確認する手段は `/mail_view`（開発環境のみ）に
+  限られる。本番環境でスタッフが確認したい要件が出た場合は、管理画面配下に
+  許可リスト付きの経路を改めて設計する（今回の廃止で "とりあえず見られる" 状態は
+  失う）。
+- 404 ページの描画はアセットパイプラインに依存する。アセット未ビルドの環境では
+  存在しない経路が 404 ではなく 500 になる（本変更とは無関係の既存挙動。
+  `node_modules` と `app/assets/webpack` が揃っていれば 404）。
+
+---
+
+## 9. 関連ドキュメント
 
 - Issue #120: 公開前のセキュリティ強化（本ガイドの元 Issue）
 - Issue #121: ドメイン確定・TLS 化（`FORCE_SSL` と Caddyfile の切替）
@@ -472,3 +518,6 @@ bundle exec rspec spec/requests/cookies_serializer_spec.rb
 - 検証 spec（Issue #163）: `spec/requests/cookies_serializer_spec.rb`
   （`:json` のラウンドトリップ、ログイン・ログアウト導線、旧 `:marshal` Cookie で 500 にならないこと、
   ロールバック先の互換性、Remember Me の Cookie 値の `:json` 往復）
+- 検証 spec（Issue #162）: `spec/requests/legacy_surfaces_spec.rb`
+  （`/test_design/:page` が 404 になること、`page` パラメータで任意テンプレートを
+  描画できないこと）
