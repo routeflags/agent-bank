@@ -18,7 +18,17 @@ require "csv"
 #
 #   bin/rails 'lamprey:billing:reconcile[2026-10-01,2026-10-31,-]' < invoice.csv
 #
-# 手順・閾値の考え方は documents/guides/usage_billing_reconciliation.md。
+# 環境変数（原価分析の前提を上書きする）:
+#
+#   USD_JPY_RATE=150      為替（円/USD）。既定 150
+#   UNIT_PRICE=1000       出品単価（円/100 万トークン）。既定は出品の最頻値
+#   COMMISSION_PCT=0      プラットフォーム手数料率（%）。既定はプラン行の
+#                         community の payment_settings（消費時に実際に使われる
+#                         のは購入者側の設定なので、ずれている間はこちらで渡す）
+#   PAYMENT_FEE_PCT=3.6   決済手数料率（%）。既定 0（未考慮）。現金収支からのみ引く
+#
+# 手順・閾値の考え方は documents/guides/usage_billing_reconciliation.md、
+# 原価分析の読み方は documents/plans/dev/20261212_monthly_plan_pricing.md。
 module LampreyBilling
   DEFAULT_DAYS = 30
   DEFAULT_FX_RATE = 150
@@ -49,6 +59,21 @@ module LampreyBilling
     BillingInvoiceReconciliation.validate_threshold(
       ENV.fetch("THRESHOLD_PCT", DEFAULT_THRESHOLD_PCT)
     )
+  end
+
+  # 決済手数料率（%）。入金にかかるコストで、原価分析の現金収支に入る。
+  # 既定は 0（未考慮）。Stripe の国内カードは 3.6% だが、契約で変わるので
+  # 定数にはせず `PAYMENT_FEE_PCT` で渡す。
+  def payment_fee_pct
+    override = ENV["PAYMENT_FEE_PCT"].to_s.strip
+    return BigDecimal("0") if override.empty?
+
+    value = BillingPlanMargin.parse_decimal(override)
+    return value if value >= 0 && value < 100
+
+    abort "[lamprey:billing] PAYMENT_FEE_PCT は 0 以上 100 未満で指定してください: #{override}"
+  rescue ArgumentError
+    abort "[lamprey:billing] PAYMENT_FEE_PCT が数値ではありません: #{override}"
   end
 
   # 出品単価（円 / 100 万トークン）。`UNIT_PRICE` が無ければ、価格が設定
@@ -275,6 +300,7 @@ module LampreyBilling
   # --- プラン粗利の表示 -----------------------------------------------------
 
   def print_plan_margins(report, model_name:, fx:, unit_price: nil, out: $stdout)
+    payment_fee = payment_fee_pct
     out.puts "[lamprey:billing:plan_margins] 期間 #{report.from} 〜 #{report.to}（UTC）" \
              " / 為替 #{percent(fx)} 円/USD"
     models = target_models(report, model_name)
@@ -291,7 +317,20 @@ module LampreyBilling
 
     unit_price ||= unit_price_yen
     out.puts "  出品単価 #{number(unit_price)} 円/100万トークン"
-    models.each { |row| print_model_margins(row, plans, fx: fx, unit_price: unit_price, out: out) }
+    out.puts "  プラットフォーム手数料 #{commission_label(plans)}"
+    out.puts "  決済手数料 #{percent(payment_fee)}%#{payment_fee_note(payment_fee)}"
+    models.each do |row|
+      print_model_margins(
+        row, plans,
+        fx: fx, unit_price: unit_price, payment_fee: payment_fee, out: out
+      )
+    end
+  end
+
+  def payment_fee_note(payment_fee)
+    return "" if payment_fee.to_d.positive?
+
+    "（未考慮。入れるには `PAYMENT_FEE_PCT=3.6` のように指定）"
   end
 
   def target_models(report, model_name)
@@ -302,7 +341,7 @@ module LampreyBilling
     rows.select { |row| [row.model.model_id, row.label].include?(name) }
   end
 
-  def print_model_margins(row, plans, fx:, unit_price:, out:)
+  def print_model_margins(row, plans, fx:, unit_price:, payment_fee:, out:)
     per_million = BillingPlanMargin.cost_per_million_yen(
       model: row.model, input_tokens: row.input_tokens, output_tokens: row.output_tokens, fx_rate: fx
     )
@@ -315,13 +354,46 @@ module LampreyBilling
     out.puts "  100万トークン原価 #{yen(per_million)} 円 / 1クレジット原価 " \
              "#{percent(per_credit, digits: 4)} 円"
     out.puts "  粗利が残る付与率の上限 #{grant_cap(per_credit)}%" \
-             "（手数料ベースは #{commission_cap(per_credit, plans)}）"
+             "（手数料ベースは #{commission_cap(per_credit, plans, payment_fee)}）"
     out.puts "  プラン / 月額 / 付与率 / 付与クレジット / 原価 / 粗利 / 粗利率 / 出品者支払" \
              " / プラットフォーム粗利"
     plans.each do |plan|
-      out.puts margin_line(plan_margin(plan, per_credit), commission: commission_percent(plan))
+      out.puts margin_line(plan_margin(plan, per_credit, payment_fee), commission: commission_percent(plan))
     end
-    print_sensitivity(plans, per_credit, out: out)
+    print_break_even(plans, per_credit, payment_fee, unit_price, row, out: out)
+    print_sensitivity(plans, per_credit, payment_fee: payment_fee, out: out)
+  end
+
+  # 損益分岐の消費率（付与クレジットを何割使うと赤字に転がるか）。
+  #
+  # 使ったクレジットに比例して原価と出品者支払が増えるので、損益は「使った量」
+  # ではなく「付与クレジットの何割を使ったか」で決まる。回数はその期間の
+  # 1 実行あたりの平均トークン数（実測）で割った目安。
+  def print_break_even(plans, per_credit, payment_fee, unit_price, row, out:)
+    per_run = row.runs.zero? ? nil : row.total_tokens.to_f / row.runs
+    out.puts "  損益分岐（付与クレジットのうち使うと赤字になる割合）"
+    plans.each do |plan|
+      out.puts break_even_line(plan, per_credit, payment_fee, unit_price, per_run)
+    end
+  end
+
+  def break_even_line(plan, per_credit, payment_fee, unit_price, per_run)
+    ratio = BillingPlanMargin.break_even_consumption_pct(
+      price_cents: plan.price_cents, credit_rate_percent: plan.credit_rate_percent,
+      cost_per_credit: per_credit, commission_percent: commission_percent(plan),
+      payment_fee_percent: payment_fee
+    )
+    return "    #{plan.name}: 原価率が 0 なので上限なし" if ratio.nil?
+
+    tokens = (plan.monthly_credit_cents * ratio / 100 * 1_000_000 / unit_price).floor
+    runs = if per_run&.positive?
+             " = 約 #{number((tokens / per_run).round)} 回" \
+               "（1 回平均 #{number(per_run.round)} トークン）"
+           else
+             ""
+           end
+    "    #{plan.name}: #{percent(ratio)}% を超えると赤字" \
+      "（#{number(tokens)} トークン#{runs}）"
   end
 
   def output_ratio(row)
@@ -335,22 +407,24 @@ module LampreyBilling
     BillingPlanMargin.max_grant_rate(cost_per_credit: per_credit) || "上限なし"
   end
 
-  def commission_cap(per_credit, plans)
+  def commission_cap(per_credit, plans, payment_fee)
     caps = plans.map do |plan|
       BillingPlanMargin.max_grant_rate_for_commission(
-        cost_per_credit: per_credit, commission_percent: commission_percent(plan)
+        cost_per_credit: per_credit, commission_percent: commission_percent(plan),
+        payment_fee_percent: payment_fee
       )
     end
     "#{caps.max}%"
   end
 
-  def plan_margin(plan, per_credit)
+  def plan_margin(plan, per_credit, payment_fee)
     BillingPlanMargin.margin(
       name: plan.name,
       price_cents: plan.price_cents,
       credit_rate_percent: plan.credit_rate_percent,
       cost_per_credit: per_credit,
-      commission_percent: commission_percent(plan)
+      commission_percent: commission_percent(plan),
+      payment_fee_percent: payment_fee
     )
   end
 
@@ -369,24 +443,46 @@ module LampreyBilling
     "#{sign}#{yen(value)}"
   end
 
-  def print_sensitivity(plans, per_credit, out:)
+  def print_sensitivity(plans, per_credit, payment_fee:, out:)
     rates = BillingPlanMargin::DEFAULT_GRANT_RATES
     out.puts "  感度分析（月額に対する粗利率 %。行 = プラン、列 = 付与率）"
     out.puts "    付与率#{rates.map { |rate| rate.to_s.rjust(6) }.join}"
     plans.each do |plan|
       margins = BillingPlanMargin.sensitivity(
         price_cents: plan.price_cents, cost_per_credit: per_credit,
-        commission_percent: commission_percent(plan), grant_rates: rates
+        commission_percent: commission_percent(plan), grant_rates: rates,
+        payment_fee_percent: payment_fee
       )
       values = margins.map { |margin| percent(margin.gross_margin_pct).rjust(6) }
       out.puts "    #{plan.name}#{values.join}"
     end
   end
 
-  # プランのコミュニティのプラットフォーム手数料率（%）。
+  # プランの原価分析に使う手数料率（%）。
+  #
+  # 既定はプラン行の community の `payment_settings.platform_commission_rate`。
+  # ただし消費時に実際に使われるのは**購入者の** community の設定
+  # （`BillingService#get_platform_commission_rate`）なので、プラン行の
+  # community が本番とずれている間は `COMMISSION_PCT` で実効値を渡す。
   def commission_percent(plan)
+    override = ENV["COMMISSION_PCT"].to_s.strip
+    return parse_commission(override) unless override.empty?
+
     settings = PaymentSettings.find_by(community_id: plan.community_id)
     (settings&.platform_commission_rate || 0).to_i
+  end
+
+  def parse_commission(value)
+    Integer(value, 10)
+  rescue ArgumentError
+    abort "[lamprey:billing] COMMISSION_PCT が整数ではありません: #{value}"
+  end
+
+  # 手数料率がプランで異なるときはカンマで並べる（分析では普通は同じ）。
+  def commission_label(plans)
+    rates = plans.map { |plan| commission_percent(plan) }.uniq.sort
+    source = ENV["COMMISSION_PCT"].to_s.strip.empty? ? "payment_settings" : "COMMISSION_PCT"
+    "#{rates.join('/')}%（#{source}）"
   end
 end
 

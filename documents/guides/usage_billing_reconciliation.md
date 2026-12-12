@@ -205,6 +205,10 @@ THRESHOLD_PCT=5 bin/rails 'lamprey:billing:reconcile[...]'
 ```bash
 bin/rails 'lamprey:billing:effective_cost[2026-10-01,2026-10-31]'
 USD_JPY_RATE=150 UNIT_PRICE=1000 bin/rails 'lamprey:billing:effective_cost[...]'
+
+# プランごとの損益・上限付与率・損益分岐（消費率）
+COMMISSION_PCT=0 PAYMENT_FEE_PCT=3.6 USD_JPY_RATE=150 UNIT_PRICE=1000 \
+  bin/rails 'lamprey:billing:plan_margins[2026-10-01,2026-10-31]'
 ```
 
 - `原価(円)` は為替（`USD_JPY_RATE`、既定 150）で換算した実測原価。
@@ -212,6 +216,22 @@ USD_JPY_RATE=150 UNIT_PRICE=1000 bin/rails 'lamprey:billing:effective_cost[...]'
   過去の `charge_cents` に依存しないので、#94 以前の 0 円請求や外れ値の
   影響を受けない。プランの損益はこちらで見る。
 - `UNIT_PRICE` を省略すると、価格が設定された出品の最頻値を代表値に使う。
+- `plan_margins` は「付与クレジットを全部使った場合」の損益と、
+  **付与クレジットの何割を使うと赤字になるか**（損益分岐の消費率）を出す。
+  1 回あたりの平均トークンはその期間の実測値で割った目安。
+
+### 6.1 原価分析の前提を上書きする（`plan_margins`）
+
+| 環境変数 | 既定 | 意味 |
+|---|---|---|
+| `USD_JPY_RATE` | 150 | 為替（円/USD） |
+| `UNIT_PRICE` | 出品の最頻値 | 出品単価（円/100 万トークン） |
+| `COMMISSION_PCT` | プラン行の community の `payment_settings` | プラットフォーム手数料率（%）。**消費時に実際に使われるのは購入者の community の設定**なので、プラン行の community とずれている間はこちらで実効値を渡す |
+| `PAYMENT_FEE_PCT` | 0（未考慮） | 決済手数料率（%）。現金収支からのみ引く（売上 − 原価の粗利は変わらない） |
+
+本番は `COMMISSION_PCT` が必須（プラン行が community 1、実効値は community 6 の
+0%）。このずれと、それによる上限付与率の差は
+`documents/plans/dev/20261212_monthly_plan_pricing.md` §11 にまとめてある。
 
 ## 7. 注意
 

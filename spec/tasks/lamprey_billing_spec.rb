@@ -12,7 +12,9 @@ RSpec.describe "lamprey:billing", type: :task do
     Rails.application.load_tasks unless Rake::Task.task_defined?("lamprey:billing:usage_export")
   end
 
-  after { ENV.delete("OUT") }
+  after do
+    %w[OUT COMMISSION_PCT PAYMENT_FEE_PCT].each { |key| ENV.delete(key) }
+  end
 
   let(:community) { FactoryBot.create(:community) }
   let(:openai) { FactoryBot.create(:ai_provider, name: "OpenAI") }
@@ -28,6 +30,17 @@ RSpec.describe "lamprey:billing", type: :task do
     UsageRecord.create!(
       ai_model: model, input_tokens: 100_000, output_tokens: 50_000,
       created_at: Time.zone.parse("2026-10-01 09:00")
+    )
+  end
+
+  # 出品単価 1,000 円/100 万トークン（原価率の分母）。
+  def create_listing
+    Listing.create!(
+      community_id: community.id, title: "ペルソナ", description: "d",
+      author: FactoryBot.create(:person, community_id: community.id),
+      category: TestHelpers.find_or_build_category("item"),
+      valid_until: Time.current + 3.months, privacy: "public",
+      listing_shape_id: 123, price_cents: 1_000, currency: "JPY"
     )
   end
 
@@ -131,13 +144,7 @@ RSpec.describe "lamprey:billing", type: :task do
   describe "lamprey:billing:effective_cost" do
     it "1 クレジットあたりの原価をモデル別に出す" do
       record_usage
-      Listing.create!(
-        community_id: community.id, title: "ペルソナ", description: "d",
-        author: FactoryBot.create(:person, community_id: community.id),
-        category: TestHelpers.find_or_build_category("item"),
-        valid_until: Time.current + 3.months, privacy: "public",
-        listing_shape_id: 123, price_cents: 1_000, currency: "JPY"
-      )
+      create_listing
 
       output = capture { run_task("lamprey:billing:effective_cost", "2026-10-01", "2026-10-31") }
 
@@ -150,27 +157,66 @@ RSpec.describe "lamprey:billing", type: :task do
   end
 
   describe "lamprey:billing:plan_margins" do
-    it "プランごとの粗利と付与率の感度を出す" do
+    def plan_fixture(commission: 10)
       record_usage
-      Listing.create!(
-        community_id: community.id, title: "ペルソナ", description: "d",
-        author: FactoryBot.create(:person, community_id: community.id),
-        category: TestHelpers.find_or_build_category("item"),
-        valid_until: Time.current + 3.months, privacy: "public",
-        listing_shape_id: 123, price_cents: 1_000, currency: "JPY"
-      )
+      create_listing
       FactoryBot.create(:payment_settings, community_id: community.id,
-                                           platform_commission_rate: 10)
+                                           platform_commission_rate: commission)
       FactoryBot.create(:monthly_plan, community: community, name: "ライト",
                                        price_cents: 1_000, credit_rate_percent: 110)
+    end
+
+    it "プランごとの粗利と付与率の感度を出す" do
+      plan_fixture
 
       output = capture { run_task("lamprey:billing:plan_margins", "2026-10-01", "2026-10-31") }
 
       expect(output).to include("1クレジット原価 0.6000 円")
       expect(output).to include("粗利が残る付与率の上限 166%")
+      expect(output).to include("プラットフォーム手数料 10%（payment_settings）")
+      # 決済手数料は既定で未考慮（0%）。
+      expect(output).to include("決済手数料 0.0%")
       # 入金 1,000 − 出品者支払 990 − 原価 660 = -650
       expect(output).to include("ライト / 1,000 円 / 110% / 1,100 / 660 / +340 / 34.0% / 990 / -650")
       expect(output).to include("感度分析")
+      # k=0.6, c=10% → 1,000/(1,100×1.5) = 60.6%（損益分岐の消費率）
+      expect(output).to include("損益分岐（付与クレジットのうち使うと赤字になる割合）")
+      expect(output).to include("ライト: 60.6% を超えると赤字")
+    end
+
+    # 本番の月額プラン行は community 1（存在しない）にあり、消費時に使われる
+    # 購入者側の実効手数料は 0%（community 6）。設定値と実態がずれる間は
+    # `COMMISSION_PCT` で実効値を渡して分析する。
+    it "COMMISSION_PCT でプランの設定より実効手数料を優先する" do
+      plan_fixture(commission: 10)
+      ENV["COMMISSION_PCT"] = "0"
+
+      output = capture { run_task("lamprey:billing:plan_margins", "2026-10-01", "2026-10-31") }
+
+      expect(output).to include("プラットフォーム手数料 0%（COMMISSION_PCT）")
+      # 入金 1,000 − 出品者支払 1,100 − 原価 660 = -760
+      expect(output).to include("-760")
+      # k=0.6, c=0% → 100 / 1.6 = 62.5 → 62
+      expect(output).to include("手数料ベースは 62%")
+    end
+
+    it "PAYMENT_FEE_PCT で決済手数料を現金収支に入れる" do
+      plan_fixture
+      ENV["PAYMENT_FEE_PCT"] = "3.6"
+
+      output = capture { run_task("lamprey:billing:plan_margins", "2026-10-01", "2026-10-31") }
+
+      expect(output).to include("決済手数料 3.6%")
+      # 入金 1,000 − 決済手数料 36 − 出品者支払 990 − 原価 660 = -686
+      expect(output).to include("-686")
+    end
+
+    it "PAYMENT_FEE_PCT が範囲外なら止まる" do
+      plan_fixture
+      ENV["PAYMENT_FEE_PCT"] = "150"
+
+      expect { capture { run_task("lamprey:billing:plan_margins", "2026-10-01", "2026-10-31") } }
+        .to raise_error(SystemExit)
     end
 
     it "利用記録が無ければモデル指定を促す" do

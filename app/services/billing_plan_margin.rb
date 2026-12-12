@@ -14,13 +14,18 @@
 #
 # 原価はプラットフォームが負担し、消費されたクレジットはプラットフォーム
 # 手数料（`payment_settings.platform_commission_rate`）を引いて出品者へ渡る。
-# プラットフォームの現金収支は
+# 入金には決済手数料（Stripe）がかかる。したがってプラットフォームの現金収支は
 #
-#   入金 P − 出品者支払 C×(1 − c/100) − トークン原価 C×k
+#   P×(1 − f/100) − C×(1 − c/100) − C×k
 #
-# （C = P × 付与率 / 100、c = 手数料率）。付与率が 100% を超えると、その分の
-# クレジットは現金で裏付けの無い値引きになる。そこで「売上 − 原価」の粗利と、
-# 上の現金収支（プラットフォーム粗利）を別物として両方出す。
+# （P = 月額、C = P × 付与率 / 100、c = プラットフォーム手数料率、
+#   f = 決済手数料率、k = 1 クレジットあたり原価）。付与率が 100% を超えると、
+# その分のクレジットは現金で裏付の無い値引きになる。そこで「売上 − 原価」の
+# 粗利と、上の現金収支（プラットフォーム粗利）を別物として両方出す。
+#
+# 決済手数料 `f` の既定は 0（未考慮）。Stripe の国内カードは 3.6% だが、
+# 料率は契約で変わりうるのでコードに埋めず、呼び出し側（Rake の
+# `PAYMENT_FEE_PCT`）が渡す。
 module BillingPlanMargin
   DEFAULT_GRANT_RATES = (100..150).step(5).to_a.freeze
 
@@ -63,20 +68,24 @@ module BillingPlanMargin
 
   # 1 本ぶんの損益（付与クレジットを全部使ったと仮定）。
   #
-  # 付与クレジットは `MonthlyPlan#credit_cents_for` と同じく切り捨てる。
+  # 付与クレジットは `MonthlyPlan#credit_cents_for` と同じく切り捨てる
+  # （`credits`）。
   #
   # @param commission_percent [Numeric] プラットフォーム手数料率（消費額に占める）
+  # @param payment_fee_percent [Numeric] 入金にかかる決済手数料率（既定 0）
   # @return [Margin]
-  def margin(name:, price_cents:, credit_rate_percent:, cost_per_credit:, commission_percent:)
+  def margin(name:, price_cents:, credit_rate_percent:, cost_per_credit:,
+             commission_percent:, payment_fee_percent: 0)
     price = BigDecimal(price_cents.to_s)
     rate = BigDecimal(credit_rate_percent.to_s)
     commission = BigDecimal(commission_percent.to_s)
+    payment_fee = (price * BigDecimal(payment_fee_percent.to_s) / 100).round(2)
     credits = (price * rate / 100).floor
 
     provider_cost = (credits * cost_per_credit).round(2)
     seller_payout = (credits * (BigDecimal(1) - commission / 100)).round(2)
     gross_profit = (price - provider_cost).round(2)
-    platform_profit = (price - provider_cost - seller_payout).round(2)
+    platform_profit = (price - payment_fee - provider_cost - seller_payout).round(2)
 
     Margin.new(
       name: name,
@@ -96,10 +105,11 @@ module BillingPlanMargin
   #
   # @return [Array<Margin>]
   def sensitivity(price_cents:, cost_per_credit:, commission_percent:,
-                  grant_rates: DEFAULT_GRANT_RATES)
+                  grant_rates: DEFAULT_GRANT_RATES, payment_fee_percent: 0)
     grant_rates.map do |rate|
       margin(name: nil, price_cents: price_cents, credit_rate_percent: rate,
-             cost_per_credit: cost_per_credit, commission_percent: commission_percent)
+             cost_per_credit: cost_per_credit, commission_percent: commission_percent,
+             payment_fee_percent: payment_fee_percent)
     end
   end
 
@@ -112,18 +122,45 @@ module BillingPlanMargin
     (BigDecimal(100) / cost_per_credit.to_d).floor
   end
 
+  # 付与クレジットのうち何割を使うと現金収支が 0 になるか（%）。
+  #
+  # 消費率 m（付与クレジットのうち実際に使われた割合）の現金収支は
+  # `P×(1−f) − m×C×(1−c+k)`。これが 0 になる m は
+  #
+  #   m* = P×(1−f/100) / (C×(1 − c/100 + k))
+  #
+  # この値より使われると赤字、少なければ黒字。すなわち「全消費前提の損益」は
+  # 最も悪い場合で、実際の損益は消費率で決まる。
+  #
+  # @return [BigDecimal, nil] 割合を出せないとき（C=0・原価率なし）は nil
+  def break_even_consumption_pct(price_cents:, credit_rate_percent:, cost_per_credit:,
+                                 commission_percent:, payment_fee_percent: 0)
+    price = BigDecimal(price_cents.to_s)
+    credits = (price * BigDecimal(credit_rate_percent.to_s) / 100).floor
+    return nil if cost_per_credit.nil? || credits.zero?
+
+    numerator = price * (BigDecimal(1) - BigDecimal(payment_fee_percent.to_s) / 100)
+    denominator = credits * (BigDecimal(1) - BigDecimal(commission_percent.to_s) / 100 +
+                             cost_per_credit.to_d)
+    return nil unless denominator.positive?
+
+    (numerator / denominator * 100).round(1)
+  end
+
   # プラットフォーム粗利が 0 になる付与率（%）。
   #
-  # プラットフォームの現金収支は「入金 P − 出品者支払 C×(1−c) − 原価 C×k」
+  # プラットフォームの現金収支は「P×(1−f) − 出品者支払 C×(1−c) − 原価 C×k」
   # （C = P × 付与率 / 100）。これが 0 になる付与率は
-  # `100 / (1 − c/100 + k)`。粗利の上限（100/k）より必ず小さい。
+  # `100 × (1 − f/100) / (1 − c/100 + k)`。粗利の上限（100/k）より必ず小さい。
   #
   # @return [Integer, nil] k が 0 以下なら nil（上限なし）
-  def max_grant_rate_for_commission(cost_per_credit:, commission_percent:)
+  def max_grant_rate_for_commission(cost_per_credit:, commission_percent:,
+                                    payment_fee_percent: 0)
     return nil if cost_per_credit.nil? || !cost_per_credit.to_d.positive?
 
     denominator = BigDecimal(1) - BigDecimal(commission_percent.to_s) / 100 + cost_per_credit.to_d
-    (BigDecimal(100) / denominator).floor
+    numerator = BigDecimal(100) * (BigDecimal(1) - BigDecimal(payment_fee_percent.to_s) / 100)
+    (numerator / denominator).floor
   end
 
   def percent(part, base)
