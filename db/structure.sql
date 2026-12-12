@@ -1525,11 +1525,15 @@ CREATE TABLE `people` (
   `otp_setup_in_progress` tinyint(1) NOT NULL DEFAULT '0',
   `otp_recovery_code_digests` text,
   `otp_consumed_timestep` int DEFAULT NULL,
+  `failed_attempts` int(11) NOT NULL DEFAULT 0,
+  `locked_at` datetime DEFAULT NULL,
+  `unlock_token` varchar(255) DEFAULT NULL,
   UNIQUE KEY `index_people_on_username_and_community_id` (`username`,`community_id`) USING BTREE,
   UNIQUE KEY `index_people_on_uuid` (`uuid`),
   UNIQUE KEY `index_people_on_email` (`email`) USING BTREE,
   UNIQUE KEY `index_people_on_facebook_id_and_community_id` (`facebook_id`,`community_id`) USING BTREE,
   UNIQUE KEY `index_people_on_reset_password_token` (`reset_password_token`) USING BTREE,
+  UNIQUE KEY `index_people_on_unlock_token` (`unlock_token`),
   KEY `index_people_on_authentication_token` (`authentication_token`) USING BTREE,
   KEY `index_people_on_community_id` (`community_id`) USING BTREE,
   KEY `index_people_on_facebook_id` (`facebook_id`) USING BTREE,
@@ -1987,6 +1991,7 @@ CREATE TABLE `wallets` (
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
 INSERT INTO `schema_migrations` (version) VALUES
+('20261213073000'),
 ('20261213011000'),
 ('20261213010100'),
 ('20261213010000'),

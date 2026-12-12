@@ -49,6 +49,9 @@
 #  otp_setup_in_progress              :boolean          default(FALSE), not null
 #  otp_recovery_code_digests          :text(65535)
 #  otp_consumed_timestep              :integer
+#  failed_attempts                    :integer          default(0), not null
+#  unlock_token                       :string(255)
+#  locked_at                          :datetime
 #
 # Indexes
 #
@@ -63,6 +66,7 @@
 #  index_people_on_id                                 (id)
 #  index_people_on_linkedin_id                        (linkedin_id)
 #  index_people_on_reset_password_token               (reset_password_token) UNIQUE
+#  index_people_on_unlock_token                       (unlock_token) UNIQUE
 #  index_people_on_username                           (username)
 #  index_people_on_username_and_community_id          (username,community_id) UNIQUE
 #  index_people_on_uuid                               (uuid) UNIQUE
@@ -85,10 +89,15 @@ class Person < ApplicationRecord
   self.primary_key = "id"
 
   # Include default devise modules. Others available are:
-  # :lockable, :timeoutable
+  # :timeoutable
+  #
+  # :lockable はログイン失敗回数によるロックアウト（Issue #120）。
+  # 管理画面と通常のログインが同じ People テーブルを共有するため、対象は全ユーザー。
+  # 設定値と解除方法は config/initializers/devise.rb と
+  # documents/guides/security_hardening.md を参照。
   devise :database_authenticatable, :registerable,
          :recoverable, :rememberable, :trackable,
-         :omniauthable
+         :lockable, :omniauthable
 
   attr_accessor :guid, :form_login,
                 :form_given_name, :form_family_name, :form_password,

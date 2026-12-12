@@ -14,8 +14,17 @@ module EnvHelper
   end
 
   # 管理画面保護の ENV を未設定にした上で、指定分だけ設定する。
+  # IP 許可リストと Basic 認証のどちらも、テスト実行環境の ENV に引きずられない
+  # よう必ず未設定から始める。
   def with_admin_env(values = {}, &block)
-    with_env({ "ADMIN_ALLOWED_IPS" => nil }.merge(values), &block)
+    with_env(
+      {
+        "ADMIN_ALLOWED_IPS" => nil,
+        "ADMIN_BASIC_AUTH_USER" => nil,
+        "ADMIN_BASIC_AUTH_PASSWORD" => nil
+      }.merge(values),
+      &block
+    )
   end
 end
 

@@ -195,27 +195,18 @@ Devise.setup do |config|
   # config.timeout_in = 30.minutes
 
   # ==> Configuration for :lockable
-  # Defines which strategy will be used to lock an account.
-  # :failed_attempts = Locks an account after a number of failed attempts to sign in.
-  # :none            = No lock strategy. You should handle locking by yourself.
-  # config.lock_strategy = :failed_attempts
-
-  # Defines which key will be used when locking and unlocking an account
-  # config.unlock_keys = [ :email ]
-
-  # Defines which strategy will be used to unlock an account.
-  # :email = Sends an unlock link to the user email
-  # :time  = Re-enables login after a certain amount of time (see :unlock_in below)
-  # :both  = Enables both strategies
-  # :none  = No unlock strategy. You should handle unlocking by yourself.
-  # config.unlock_strategy = :both
-
-  # Number of authentication tries before locking an account if lock_strategy
-  # is failed attempts.
-  # config.maximum_attempts = 20
-
-  # Time interval to unlock the account if :time is enabled as unlock_strategy.
-  # config.unlock_in = 1.hour
+  # ログイン失敗によるアカウントロック（Issue #120）。
+  # 管理画面だけでなく通常のログインも同じ Person モデルを使うため、
+  # 全ユーザーが対象になる。
+  #
+  # - :failed_attempts で 10 回連続失敗すると 30 分ロック
+  # - 解除は時間経過のみ（メールでの解除は行わない）。ロック解除メールを有効に
+  #   すると、攻撃者が他人のアドレスへ解除メールを送らせる踏み台になるため
+  # - 手動解除は `Person#unlock_access!`（documents/guides/security_hardening.md）
+  config.lock_strategy = :failed_attempts
+  config.unlock_strategy = :time
+  config.maximum_attempts = 10
+  config.unlock_in = 30.minutes
 
   # ==> Configuration for :recoverable
   #

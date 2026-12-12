@@ -88,4 +88,73 @@ describe AdminAccessControl do
       end
     end
   end
+
+  describe '.basic_auth_enabled?' do
+    it 'ユーザー名とパスワードの両方が設定されているときだけ有効' do
+      with_admin_env(
+        'ADMIN_BASIC_AUTH_USER' => 'ops',
+        'ADMIN_BASIC_AUTH_PASSWORD' => 'secret-value'
+      ) do
+        expect(described_class.basic_auth_enabled?).to eq true
+      end
+    end
+
+    it '未設定なら無効（従来どおりの挙動）' do
+      with_admin_env({}) do
+        expect(described_class.basic_auth_enabled?).to eq false
+      end
+    end
+
+    it 'パスワードだけ・ユーザー名だけの片方設定は無効' do
+      with_admin_env('ADMIN_BASIC_AUTH_USER' => 'ops') do
+        expect(described_class.basic_auth_enabled?).to eq false
+      end
+
+      with_admin_env('ADMIN_BASIC_AUTH_PASSWORD' => 'secret-value') do
+        expect(described_class.basic_auth_enabled?).to eq false
+      end
+    end
+
+    it '空文字・空白だけの値は未設定として扱う' do
+      with_admin_env(
+        'ADMIN_BASIC_AUTH_USER' => '  ',
+        'ADMIN_BASIC_AUTH_PASSWORD' => ''
+      ) do
+        expect(described_class.basic_auth_enabled?).to eq false
+      end
+    end
+  end
+
+  describe '.basic_auth_valid?' do
+    around do |example|
+      with_admin_env(
+        'ADMIN_BASIC_AUTH_USER' => 'ops',
+        'ADMIN_BASIC_AUTH_PASSWORD' => 'secret-value'
+      ) { example.run }
+    end
+
+    it '一致すれば通す' do
+      expect(described_class.basic_auth_valid?('ops', 'secret-value')).to eq true
+    end
+
+    it 'ユーザー名が違えば通さない' do
+      expect(described_class.basic_auth_valid?('other', 'secret-value')).to eq false
+    end
+
+    it 'パスワードが違えば通さない' do
+      expect(described_class.basic_auth_valid?('ops', 'wrong')).to eq false
+    end
+
+    it '空の資格情報では通さない' do
+      expect(described_class.basic_auth_valid?('', '')).to eq false
+      expect(described_class.basic_auth_valid?(nil, nil)).to eq false
+    end
+
+    it 'ENV が未設定なら誰も通さない' do
+      with_admin_env({}) do
+        expect(described_class.basic_auth_valid?('', '')).to eq false
+        expect(described_class.basic_auth_valid?('ops', 'secret-value')).to eq false
+      end
+    end
+  end
 end
