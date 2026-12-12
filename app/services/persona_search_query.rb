@@ -17,7 +17,9 @@ class PersonaSearchQuery
   DEFAULT_SORT = "popular"
 
   # API の `limit` の既定値と上限（上限を超えたら 50 に、0 以下なら 1 に
-  # クランプする）。
+  # クランプする）。丸めの規則そのものは `ParamUtils.per_page` が正本で、ここは
+  # 公開 API なので上限だけ 50 に固定する（管理画面・HTML の一覧は
+  # `ParamUtils::MAX_PER_PAGE`）。
   DEFAULT_PER_PAGE = 20
   MAX_PER_PAGE = 50
 
@@ -38,14 +40,12 @@ class PersonaSearchQuery
     #
     # 未指定・数値でない値は既定件数、範囲外（0・負数・上限超え）は
     # 1〜MAX_PER_PAGE にクランプする。`limit=0` は「0 件」ではなく 1 件。
+    # 規則は管理画面・HTML の一覧と共通（`ParamUtils.per_page`）。
     #
     # @param limit [String, Integer, nil] `?limit=` の値
     # @return [Integer]
     def per_page(limit)
-      number = Integer(limit.to_s, exception: false)
-      return DEFAULT_PER_PAGE if number.nil?
-
-      number.clamp(1, MAX_PER_PAGE)
+      ParamUtils.per_page(limit, default: DEFAULT_PER_PAGE, max: MAX_PER_PAGE)
     end
 
     # ページ番号を正規化する。未指定・0 以下は 1 ページ目として扱う。
@@ -53,10 +53,7 @@ class PersonaSearchQuery
     # @param page [String, Integer, nil] `?page=` の値
     # @return [Integer]
     def page_number(page)
-      number = Integer(page.to_s, exception: false)
-      return 1 if number.nil?
-
-      [number, 1].max
+      ParamUtils.page_number(page)
     end
   end
 

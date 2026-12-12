@@ -15,7 +15,9 @@ module Admin
 
     def transactions
       @transactions ||= transactions_scope
-        .paginate(page: params[:page], per_page: params[:per_page] || per_page)
+        # 利用者指定の per_page は上限付きで受ける（Issue #167）
+        .paginate(page: params[:page],
+                  per_page: ParamUtils.per_page(params[:per_page], default: per_page))
     end
 
     def transaction

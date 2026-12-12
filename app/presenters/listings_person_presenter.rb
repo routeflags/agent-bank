@@ -1,9 +1,14 @@
 class ListingsPersonPresenter
+  # プロフィールの出品一覧は「その人の出品を全部出す」のが仕様なので、既定値を
+  # 大きく取る。利用者指定の `?per_page=` でこれを超えさせないよう、上限も同じ
+  # 値を渡す（`ParamUtils::MAX_PER_PAGE` より大きいのはこの画面だけ）。
+  PER_PAGE = 10000
+
   attr_accessor :listings, :person, :per_page
   def initialize(community, current_user, username, params)
     @person = Person.find_by!(username: username, community_id: community.id)
     # Returns the listings for one person formatted for profile page view
-    @per_page = params[:per_page] || 10000 # the point is to show all here by default
+    @per_page = ParamUtils.per_page(params[:per_page], default: PER_PAGE, max: PER_PAGE)
 
     includes = [:author, :listing_images]
     include_closed = @person == current_user && params[:show_closed]
