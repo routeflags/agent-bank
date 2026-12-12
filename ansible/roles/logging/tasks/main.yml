@@ -1,0 +1,237 @@
+---
+# ログの保持上限（Issue #184）。
+#
+# 変えるのは次の 2 点（バックアップの logrotate は roles/backup が正本）:
+#   1. journald の drop-in（期間 180 日 / 容量 2G / 1 ファイル 100M × 100 本）
+#   2. /etc/logrotate.d/rsyslog の世代数（4 → 26 週 ≒ 182 日）
+#
+# 変えないもの:
+#   - /etc/systemd/journald.conf と /etc/rsyslog.d/（パッケージの持ち物）
+#   - ForwardToSyslog（二重記録のまま。fail2ban が journald を正本にしている）
+#   - rsyslog の logrotate の他の行（weekly / compress / postrotate など）
+#   - バックアップ本体の世代（script/db_backup.sh の KEEP=14）。ログの保持とは
+#     別物で、この Issue では変えない
+#
+# `--check` での挙動: 実際には書かないので、書いた後の検証（grep / assert /
+# logrotate --debug / fail2ban の稼働確認）は `when: not ansible_check_mode` で
+# 外す。外さないと「まだ 4 のまま」のファイルを見て落ちる。
+
+# 保持期間は「最低 6 か月」がオーナーの決定なので、短くする設定をコード側で
+# 防ぐ。logrotate は週次なので、週数 × 7 が日数を下回ってもいけない。
+- name: 保持期間が 6 か月を下回らないことを確かめる
+  ansible.builtin.assert:
+    that:
+      - logging_retention_days | int >= 180
+      - logging_rotate_count | int * 7 >= logging_retention_days | int
+    fail_msg: >-
+      ログの保持は最低 6 か月（180 日）に統一しています（Issue #184）。
+      inventory/group_vars/all/vars.yml の log_retention_days と
+      log_logrotate_rotate を確認してください（週次なので
+      log_logrotate_rotate は log_retention_days / 7 の切り上げ）。
+    quiet: true
+
+# --- journald ---
+- name: journald の drop-in の置き場を作る
+  ansible.builtin.file:
+    path: "{{ logging_journald_dropin_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: journald の保持上限（drop-in）を配置する
+  ansible.builtin.template:
+    src: 99-lamprey.conf.j2
+    dest: "{{ logging_journald_dropin_dir }}/{{ logging_journald_dropin_name }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: journald を再起動する
+
+# --- journald の反映と、反映後の確認 ---
+# 再起動の「前」の状態を先に取っておく（前後で比べるため）。
+# 「サービスが active」だけでなく、journald を読む jail が動いているかを見る
+# （roles/security/tasks/fail2ban.yml と同じ見方）。
+- name: fail2ban が入っているか確認する
+  ansible.builtin.stat:
+    path: "{{ logging_fail2ban_client }}"
+  register: logging_fail2ban_client_stat
+
+# もともと動いていないホスト（security を流していない）では判定しない。
+- name: fail2ban の稼働状態（journald の再起動前）
+  ansible.builtin.command:
+    cmd: systemctl is-active {{ logging_fail2ban_service }}
+  register: logging_fail2ban_before
+  changed_when: false
+  failed_when: false
+  # 値（active / inactive）を次の判定に使うので --check でも実行する。
+  check_mode: false
+  when: logging_fail2ban_client_stat.stat.exists
+
+# ここで journald を再起動する（template が changed のときだけ）。同じ flush で
+# 他の保留ハンドラも走るが、このロールは site.yml の後半（backup の後）なので、
+# 通常ここに残っているのは自分の restart だけ。
+- name: journald の設定変更をここで反映する
+  ansible.builtin.meta: flush_handlers
+
+- name: journald が動いていることを確かめる
+  ansible.builtin.command:
+    cmd: systemctl is-active {{ logging_journald_service }}
+  register: logging_journald_state
+  changed_when: false
+  failed_when: false
+  when: not ansible_check_mode
+
+- name: journald の再起動後も動いていること
+  ansible.builtin.assert:
+    that:
+      - logging_journald_state.stdout | trim == 'active'
+    fail_msg: >-
+      systemd-journald が active ではありません
+      （{{ logging_journald_state.stdout | default('') | trim }}）。
+      `systemctl status systemd-journald` と
+      `journalctl -u systemd-journald -n 50` を確認してください。
+    quiet: true
+  when: not ansible_check_mode
+
+- name: journald の再起動後も fail2ban の jail が動いていることを確かめる
+  ansible.builtin.command:
+    cmd: "{{ logging_fail2ban_client }} status {{ logging_fail2ban_jail }}"
+  register: logging_fail2ban_status
+  changed_when: false
+  failed_when: false
+  when:
+    - not ansible_check_mode
+    - logging_fail2ban_client_stat.stat.exists
+    # もともと動いていないホスト（security を流していない）では判定しない。
+    - logging_fail2ban_before.stdout | trim == 'active'
+
+- name: fail2ban の jail が journald を読み続けていること
+  ansible.builtin.assert:
+    that:
+      - logging_fail2ban_status.rc == 0
+      - "'Journal matches' in logging_fail2ban_status.stdout"
+    fail_msg: >-
+      journald の再起動後に fail2ban の sshd jail が動いていません。
+      `systemctl status fail2ban` と `journalctl -u fail2ban -n 50` を見て、
+      `systemctl restart fail2ban` で戻してください（jail が止まったまま
+      放置すると SSH の反復試行を遮断できません）。
+    quiet: true
+  when:
+    - not ansible_check_mode
+    - logging_fail2ban_client_stat.stat.exists
+    - logging_fail2ban_before.stdout | trim == 'active'
+
+# --- rsyslog の logrotate ---
+# journald の反映が終わってから触る（ここで失敗しても、drop-in が書かれたままで
+# journald が古い設定のまま、という中途半端な状態にしない）。
+#
+# /etc/logrotate.d/rsyslog はディストリビューションの持ち物。丸ごと書き換えず、
+# rotate 行だけを置換する（中身の確認は下のコメント）。
+- name: rsyslog の logrotate 定義があるか確認する
+  ansible.builtin.stat:
+    path: "{{ logging_rsyslog_logrotate_path }}"
+  register: logging_rsyslog_logrotate
+
+# lineinfile ではなく replace を使う理由: このファイルは 1 つのスタンザに 6 つの
+# ログ（syslog / mail / kern / auth / user / cron）をまとめて持ち、rotate 行は
+# 1 行だけ（ubuntu:26.04 の rsyslog で確認）。lineinfile が置換するのは「最後に
+# マッチした 1 行」なので、将来ディストリビューションがスタンザを分けたときに
+# 2 つ目以降を取りこぼす（logrotate は rotate の記述が無いスタンザを 0 世代と
+# して扱うので、静かに壊れる）。replace は全件を置換し、結果が元と同じなら
+# changed にしない（2 回目は changed=0）。
+- name: rsyslog のログ保持を {{ logging_rotate_count }} 週に揃える
+  ansible.builtin.replace:
+    path: "{{ logging_rsyslog_logrotate_path }}"
+    # 行頭の空白（ubuntu のこのファイルはタブ）を残し、rotate 行だけに当てる。
+    regexp: '(?m)^([ \t]*)rotate[ \t]+[0-9]+[ \t]*$'
+    replace: '\1rotate {{ logging_rotate_count }}'
+  when: logging_rsyslog_logrotate.stat.exists
+  register: logging_rsyslog_rotate
+
+# `/var/log` は root:syslog の 775（グループ書き込み可）なので、logrotate は
+# そのままだと `insecure permissions` で user.log などを **回さない**。
+# `/var/log/*` を回す stanza には `su root syslog` が必要（無いと 26 週の設定が
+# 意味を持たないまま毎週エラーになる）。既にある場合は何もしない。
+- name: rsyslog のログが回るように su を明示する
+  ansible.builtin.replace:
+    path: "{{ logging_rsyslog_logrotate_path }}"
+    # 既存の `su <user>` / `su <user> <group>` を丸ごと `su root syslog` にする。
+    # lineinfile で追記すると、以前に書いた `su syslog`（グループが無い形）と
+    # 二重になるため replace で置き換える。
+    regexp: '(?m)^[ \t]*su[ \t]+[^\n]*$'
+    replace: '\tsu {{ logging_syslog_user }}'
+  when: logging_rsyslog_logrotate.stat.exists
+  register: logging_rsyslog_su
+
+# 行が無い場合（将来ディストロが消した場合）の保険。
+- name: rsyslog の su 行が無ければ入れる
+  ansible.builtin.lineinfile:
+    path: "{{ logging_rsyslog_logrotate_path }}"
+    line: "\tsu {{ logging_syslog_user }}"
+    insertafter: '^\{\s*$'
+    state: present
+  when:
+    - logging_rsyslog_logrotate.stat.exists
+    - logging_rsyslog_su is not changed
+
+# 置換は「rotate 行」だけを狙っているので、想定外の行が残っていないことを見る。
+# logrotate は rotate の記述が無いと 0 世代（= 次の実行で消す）として扱うため、
+# 静かに壊れる。件数が 0 でないことも合わせて確かめる。
+- name: rsyslog の rotate 行を読み直す
+  ansible.builtin.command:
+    cmd: grep -E ^[[:space:]]*rotate[[:space:]] {{ logging_rsyslog_logrotate_path }}
+  register: logging_rsyslog_rotate_lines
+  changed_when: false
+  # 読むだけなので --check でも実行する（件数の確認に使う）。
+  check_mode: false
+  failed_when: false
+  when: logging_rsyslog_logrotate.stat.exists
+
+- name: rotate 行がすべて {{ logging_rotate_count }} であることを確かめる
+  ansible.builtin.assert:
+    that:
+      - logging_rsyslog_rotate_lines.stdout_lines | length > 0
+      - logging_rsyslog_rotate_lines.stdout_lines
+        | reject('match', '^\s*rotate\s+' ~ logging_rotate_count ~ '\s*$')
+        | list | length == 0
+    fail_msg: >-
+      /etc/logrotate.d/rsyslog の rotate 行が想定の形になっていません
+      （{{ logging_rotate_count }} 週に揃っていない行、または rotate 行が
+      1 行も見つかりません）。`--check --diff` と上の grep の出力を
+      確認してください（rotate 行の書式が変わった可能性があります）。
+    quiet: true
+  when:
+    - logging_rsyslog_logrotate.stat.exists
+    # --check では replace が実際には書かないので、直す前のファイルを見て
+    # 落ちてしまう。
+    - not ansible_check_mode
+
+# 構文ミスがあると logrotate はそのファイルを黙って読み飛ばす（roles/backup /
+# roles/malware と同じ形で、書き換わったときだけ debug モードで検証する）。
+# このファイルだけを見るので、他の定義（roles/backup / roles/malware）の
+# 重複などには引きずられない。
+- name: rsyslog のローテーション定義を検証する（書き換わったときだけ）
+  ansible.builtin.command:
+    cmd: logrotate --debug {{ logging_rsyslog_logrotate_path }}
+  changed_when: false
+  when:
+    - logging_rsyslog_rotate is changed
+    - logging_rsyslog_logrotate.stat.exists
+    - not ansible_check_mode
+
+# 適用直後は容量が大きく変わらない（上限に当たるまで効かない）ので、
+# 現在値を出しておく。
+- name: journald の使用量を取得する
+  ansible.builtin.command:
+    cmd: journalctl --disk-usage
+  register: logging_journald_disk_usage
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: journald の使用量
+  ansible.builtin.debug:
+    msg: >-
+      {{ logging_journald_disk_usage.stdout | default('（--check のため未取得）')
+      | trim }}（上限: {{ logging_journald_system_max_use }} /
+      {{ logging_journald_max_retention }}）

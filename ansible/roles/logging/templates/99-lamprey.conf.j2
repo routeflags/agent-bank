@@ -1,0 +1,39 @@
+# {{ ansible_managed }}
+#
+# journald の保持上限（Issue #184）。値の根拠は ansible/README.md
+# 「11. ログの保持上限」にある。
+#
+# 置き場を /etc/systemd/journald.conf.d/ にしている理由:
+# /etc/systemd/journald.conf（パッケージ同梱）は更新で上書きされうる。
+# journald.conf.d/ の drop-in は後から読まれて main の値を上書きするので、
+# パッケージを更新してもこの値が消えない。
+#
+# 反映には `systemctl restart systemd-journald` が要る（journald は drop-in を
+# 起動時にしか読まない）。ansible ではこの template が changed のときだけ
+# handler が叩く。
+#
+# 実測（2026-12-12）: 最古 46 日前 / 310.8MB / 約 6.7MB/日。
+# 6.7MB/日 × 180 日 ≒ 1.2GB なので、2G には 1.7 倍の余裕がある。
+
+[Journal]
+
+# 期間の上限。これを過ぎたエントリは journald の定期処理で消える。
+# 未設定（実態）だと期間では消えず、容量上限に当たるまで残り続ける。
+MaxRetentionSec={{ logging_journald_max_retention }}
+
+# 容量の上限（期間より先に当たったほうが効く）。
+# 実態は既定の /var の 10%（≒9.9GB）。
+SystemMaxUse={{ logging_journald_system_max_use }}
+
+# 1 ファイルの上限と本数。SystemMaxUse が先に効くので、
+# 100M × 100 本 = 10G を使う意味はない（巨大な 1 ファイルを作らせない）。
+SystemMaxFileSize={{ logging_journald_system_max_file_size }}
+SystemMaxFiles={{ logging_journald_system_max_files }}
+
+# ForwardToSyslog はここで書かない（二重記録を現状維持する）。
+# 実測（ubuntu:26.04 の systemd でも確認）では yes は systemd パッケージの
+# drop-in（/usr/lib/systemd/journald.conf.d/syslog.conf）が設定している。
+# ここにも書くと同じ値を 2 か所で持つことになるので触らない。
+#   - journald を fail2ban の正本にする（backend = systemd。README 10 章）
+#   - rsyslog 側のファイル（/var/log/syslog など）は人が読む用に残す
+# 上を変えると fail2ban の見る先が変わる。

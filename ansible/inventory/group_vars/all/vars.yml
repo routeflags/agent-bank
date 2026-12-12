@@ -75,6 +75,15 @@ smoke_enabled: true
 # roles/secrets/defaults/main.yml。
 sudo_secrets_manage: true
 
+# --- ログの保持上限（Issue #184 / roles/logging） ---
+# 方針: journald・rsyslog・バックアップのログを、最低 6 か月（180 日）残す。
+# 容量の見積りと適用後の確認は README「11. ログの保持上限」。
+# バックアップ本体の世代（script/db_backup.sh の KEEP=14）はここでは変えない。
+log_retention_days: 180
+# logrotate は週次なので週数に直す（180 / 7 = 25.7 → 26 週 ≒ 182 日）。
+# 切り上げなので、日数を変えても保持は 180 日を下回らない。
+log_logrotate_rotate: "{{ (log_retention_days / 7) | round(0, 'ceil') | int }}"
+
 # --- マルウェア対策（Issue #156 / roles/malware） ---
 # ClamAV（週次 systemd timer）と rkhunter（日次 systemd timer）を適用するか。
 # スキャン対象・スケジュール等の調整値は roles/malware/defaults/main.yml。

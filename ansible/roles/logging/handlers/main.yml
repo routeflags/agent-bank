@@ -1,0 +1,19 @@
+---
+# journald の drop-in を書き換えたときだけ通知される（2 回目以降は template が
+# changed にならないので通知もされない）。
+#
+# restart が要る理由: journald は drop-in を起動時にしか読まない（reload では
+# 拾えない）。restart は一瞬で終わり、ログの取りこぼしは再起動中のごく短い
+# 間だけ（書き手は socket に送り、journald が受け直す）。
+#
+# fail2ban は backend = systemd で journald を読むが、journald の再起動では
+# 止まらない（jail は自分のプロセスで journal を follow しており、journal が
+# 変わっても開き直す）。止まっていないことは tasks/main.yml が再起動後に
+# 稼働中の jail を見て assert する。
+
+- name: journald を再起動する
+  ansible.builtin.systemd:
+    name: "{{ logging_journald_service }}"
+    state: restarted
+  # --check では drop-in が実際には置かれないので、触る意味がない。
+  when: not ansible_check_mode
