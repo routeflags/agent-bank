@@ -1,13 +1,14 @@
 ---
-# SSH と UFW と sudo の NOPASSWD。
+# SSH と UFW と sudo の NOPASSWD、そして fail2ban。
 #
 # 実態（Issue #181 の棚卸し）:
 #   UFW: 22/80/443 のみ許可・incoming deny、その他は閉じている
 #   SSH: sshd_config は Ubuntu 既定。実効 no の根拠は
 #        /etc/default/ssh の SSHD_OPTS="-oPasswordAuthentication=no" 1 行だけ。
-#        sshd_config.d/ は空。fail2ban は無し。
+#        sshd_config.d/ は空。
 #   sudo: NOPASSWD（jimlux の ansible と同じ方式。become のプロンプト検出が
 #        このサーバーの sudo と喋合わないため。tasks/sudoers.yml 参照）。
+#   fail2ban: 未導入（7 日で Invalid user 9909 件）。Issue #182 で入れる。
 
 # --- sudo ---
 security_sudo_nopasswd_user: ubuntu
@@ -30,3 +31,38 @@ ssh_default_file: /etc/default/ssh
 # 26.04 は ssh.socket と併用し、ソケットは systemd が持つ（Accept=no）。
 # そのため ssh.service の restart は 22 番を閉じない。
 ssh_service: ssh
+
+# --- fail2ban（Issue #182） ---
+# 調整値はここ、運用者が決める値（BAN しない IP）は
+# inventory/group_vars/all/vars.yml（fail2ban_ignoreip）に置く。
+
+# backend = systemd は python3-systemd が要る。現行（fail2ban 1.1.0-9）では
+# Depends に入っているが、Recommends に落ちても jail が起動できなくならないよう、
+# 推奨を切る以上ここで明示する。
+fail2ban_packages:
+  - fail2ban
+  - python3-systemd
+
+fail2ban_service: fail2ban
+fail2ban_jail_dir: /etc/fail2ban/jail.d
+# パッケージが持つ jail.conf は更新で上書きされうる。jail.d/ に置く。
+# ファイル名は読まれる順序（defaults-debian.conf より後）で選んでいる。
+fail2ban_jail_path: /etc/fail2ban/jail.d/lamprey.local
+
+# journald と rsyslog の二重記録があるため、一次記録の journald を見る。
+fail2ban_backend: systemd
+# iptables 直接ではなく UFW 経由で BAN する（README 10 章）。
+fail2ban_banaction: ufw
+# 待ち受けポートは UFW の許可と同じ値を正本にする。
+fail2ban_sshd_port: "{{ ufw_ssh_port }}"
+# sshd が入っている systemd ユニット。journald の照合条件に使う
+# （_COMM では OpenSSH 10 の sshd-session を拾えない。README 10 章）。
+fail2ban_sshd_unit: ssh.service
+
+# 初期値。誤検知で締め出されないよう短く始める（README 10 章）。
+#   10 分間に 5 回失敗したら 1 時間 BAN。
+# 実測では 7 日で Invalid user が 9909 件なので、本物の総当たりは
+# これでも数分で当たる。強めるのは実機を見てから。
+fail2ban_maxretry: 5
+fail2ban_findtime: 10m
+fail2ban_bantime: 1h

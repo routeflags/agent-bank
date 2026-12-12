@@ -1,0 +1,68 @@
+# {{ ansible_managed }}
+#
+# fail2ban の jail（Issue #182）。SSH の反復試行を遮断する。
+# 値の根拠と運用（解除の仕方・強め方）は ansible/README.md の
+# 「10. fail2ban」にある。
+#
+# 置き場を jail.d/ にしている理由: パッケージが持つ /etc/fail2ban/jail.conf は
+# 更新で上書きされうる。jail.d/ のファイルは jail.conf の後に読まれるので、
+# パッケージを更新してもこの値が消えない（読まれる順序は README 10 章）。
+
+[DEFAULT]
+
+# sshd は「journald と rsyslog の両方」に書いている（ForwardToSyslog=yes）。
+# backend = auto だと rsyslog 側のファイル（/var/log/auth.log）を選ぶため、
+# rsyslog が止まった・ローテートで取りこぼした分がそのまま検知漏れになる。
+# journald は sshd が必ず書く一次記録なので、そちらだけを見る。
+backend = {{ fail2ban_backend }}
+
+# iptables を直接叩かず UFW 経由で BAN する。fail2ban 1.1.0 の ufw action は
+#   ufw prepend reject from <ip> to any comment "by Fail2Ban after N attempts ..."
+# を実行し、BAN は `ufw status` に
+#   Anywhere  REJECT IN  203.0.113.7  # by Fail2Ban after 5 attempts against sshd
+# として現れる（Ubuntu 26.04 の ufw 0.36.2 で実際に確認）。
+#   1. 何が効いているかをファイアウォールの正本 1 か所で説明できる
+#      （締め出しを調べるときに iptables -L を別に見に行かなくていい）。
+#   2. prepend（= 先頭に挿入）なので 22/80/443 の ALLOW より前に評価される。
+#      末尾に追加する deny だと ALLOW に負けて BAN が効かない。
+#   3. iptables 直叩きは UFW の管理外のチェーンに足すことになり、
+#      `ufw reload` で消える・残るの挙動が読めない。
+# blocktype は action の既定（reject）のまま。deny（無言で捨てる）に変えるときは
+# `banaction = ufw[blocktype=deny]` にする。
+banaction = {{ fail2ban_banaction }}
+
+# 誤検知で締め出されないよう、まず短く始める（1 回の BAN は最長 1 時間）。
+# 強め方は README 10 章（bantime を延ばす → bantime.increment を入れる）。
+maxretry = {{ fail2ban_maxretry }}
+findtime = {{ fail2ban_findtime }}
+bantime  = {{ fail2ban_bantime }}
+
+# BAN しない IP（運用元の固定 IP など）。正本は
+# inventory/group_vars/all/vars.yml（fail2ban_ignoreip、既定は空）。
+ignoreip = {{ fail2ban_ignoreip | join(' ') }}
+
+[sshd]
+
+enabled = true
+
+# 待ち受けポートは UFW の許可（ufw_ssh_port）と同じ値を使う。
+# `port = ssh` でも 22 に解決されるが、値を 2 か所に持つとずれる
+# （UFW が 2222 を許可しているのに jail は 22 と言い続ける、など）。
+port = {{ fail2ban_sshd_port }}
+
+# journald のどのレコードを sshd のものとみなすか。
+# パッケージ既定は `_SYSTEMD_UNIT=ssh.service + _COMM=sshd`（両方一致）だが、
+# Ubuntu 26.04 の OpenSSH 10.2 は 1 接続ごとのプロセスを sshd-session に分けて
+# いる（`sshd-session: [accepted]`）ため、認証失敗のログの _COMM は
+# sshd-session になり、`_COMM=sshd` は 1 行も一致しない（= 永久に BAN しない）。
+# unit だけの一致にすると listener（sshd）と接続処理（sshd-session）の
+# 両方が入る（子プロセスは ssh.service の cgroup に残るため）。
+# 変更点の実測と、実機での確かめ方は README 10 章。
+journalmatch = _SYSTEMD_UNIT={{ fail2ban_sshd_unit }}
+
+# normal は「パスワード失敗」と「不正ユーザー名」を拾う既定のモード。
+# 本番はパスワード認証が無効なので、当たるのはほぼ Invalid user の側
+# （`Invalid user <name> from <IP>` が normal で当たることは
+#  fail2ban 1.1.0 の fail2ban-regex で確認済み）。
+# aggressive / ddos / extra に広げると誤検知が増えるため、まず normal で始める。
+mode = normal

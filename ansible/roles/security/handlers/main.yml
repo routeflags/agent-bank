@@ -1,10 +1,16 @@
 ---
-# SSH のハンドラ。
+# SSH と fail2ban のハンドラ。
 #
 # 2 つに分ける理由:
 #   - sshd_config（と drop-in） → **reload** で足りる。既存セッションに影響しない。
 #   - /etc/default/ssh → **restart** が必要。SSHD_OPTS はユニットの
 #     EnvironmentFile から ExecStart に入るため、HUP（reload）では読み直されない。
+#
+# fail2ban:
+#   - jail.d の変更は **restart**。jail の追加なら reload でも拾えるが、値の変更は
+#     「ファイルと稼働中の jail が一致している」ことを restart で確実にする。
+#     sshd と違い、再起動しても既存の SSH セッションには影響しない。
+#   - --check ではパッケージが導入されないので unit が無い。
 #
 # 安全性:
 #   - drop-in は template の validate（sshd -t -f %s）を通ったものだけが置かれる。
@@ -23,3 +29,10 @@
   ansible.builtin.systemd:
     name: "{{ ssh_service }}"
     state: restarted
+
+- name: fail2ban を再起動する
+  ansible.builtin.systemd:
+    name: "{{ fail2ban_service }}"
+    state: restarted
+  # --check では apt が実導入しないため unit が無い（Issue #181 で踏んだ形）。
+  when: not ansible_check_mode

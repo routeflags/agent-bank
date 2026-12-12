@@ -1,4 +1,5 @@
 # OS ベースライン（Issue #121 / #181）+ 秘密ファイルの収束（#156）+ マルウェア対策（#156）
+# + fail2ban（#182）
 #
 # **方針: 「IaC と実態のどちらに寄せるか」ではなく、実態（いま動いている
 # サーバー）を ansible で再現できる状態にする。**
@@ -9,7 +10,7 @@
 # 構成（jimlux の roles/{common,docker,security,malware} に対応）:
 #   roles/common   apt / タイムゾーン / chrony / swap / unattended-upgrades
 #   roles/docker   docker-ce 系（公式リポジトリ + keyring + deb822）
-#   roles/security UFW（22/80/443）+ SSH の明示化
+#   roles/security UFW（22/80/443）+ SSH の明示化 + fail2ban
 #   roles/backup   /etc/cron.d/agent-bank-backup + logrotate
 #   roles/secrets  ~/.env の権限 / ~/.sudo_pass / ROOT_PASSWORD 行の削除
 #   roles/malware  ClamAV（週次）+ rkhunter（日次）
@@ -21,7 +22,8 @@
 # タグで部分適用できる:
 #   ansible-playbook playbooks/site.yml --tags common     # apt / 時刻 / swap 等
 #   ansible-playbook playbooks/site.yml --tags docker     # docker-ce 系
-#   ansible-playbook playbooks/site.yml --tags security   # UFW / SSH
+#   ansible-playbook playbooks/site.yml --tags security   # UFW / SSH / fail2ban
+#   ansible-playbook playbooks/site.yml --tags fail2ban   # fail2ban（単独）
 #   ansible-playbook playbooks/site.yml --tags backup     # cron / logrotate
 #   ansible-playbook playbooks/site.yml --tags secrets    # 秘密ファイルの収束
 #   ansible-playbook playbooks/site.yml --tags malware    # マルウェア対策

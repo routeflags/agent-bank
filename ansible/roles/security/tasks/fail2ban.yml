@@ -1,0 +1,166 @@
+---
+# fail2ban（Issue #182）。SSH の反復試行を遮断する。
+#
+# 実態（Issue #181 の棚卸し）:
+#   - fail2ban は未導入。7 日で `Invalid user` が 9909 件（`Failed password` は 0）。
+#     パスワード認証が無効なので、総当たりは「ユーザー名の探索」で止まっている。
+#     放置すると、いつか 1 行が外れた日に総当たりが成立する。
+#   - ログは journald と rsyslog の両方に書かれている（ForwardToSyslog=yes）。
+#   - UFW は 22/80/443 のみ許可。sudo は NOPASSWD（become はパスワード不要）。
+#
+# 元ネタは jimlux の roles/security/tasks/fail2ban.yml（RHEL 9 + EPEL 前提）。
+#   dnf + EPEL              → apt（fail2ban / python3-systemd）
+#   banaction=firewallcmd   → banaction=ufw
+#   /etc/fail2ban/jail.local → /etc/fail2ban/jail.d/lamprey.local
+#   再起動をタスクで実行      → handler（設定が変わったときだけ）
+#
+# 設計の要点（理由は README「10. fail2ban」）:
+#   backend = systemd  … 二重記録のうち journald を正本にする。
+#   banaction = ufw    … iptables 直叩きではなく UFW 経由（`ufw status` に出る）。
+#   初期値は短く       … maxretry 5 / findtime 10m / bantime 1h から始める。
+#
+# `--check` での挙動: apt が実導入しないため、導入後にしか存在しないもの
+# （配置した設定の検証・サービスの起動・稼働中の jail の確認）は
+# `when: not ansible_check_mode` で外す。外さないと未導入ホストのドライランが
+# 「unit が無い」「設定ファイルが無い」で落ちる（Issue #181 で実際に踏んだ）。
+
+- name: fail2ban と python3-systemd を導入する
+  ansible.builtin.apt:
+    name: "{{ fail2ban_packages }}"
+    state: present
+    update_cache: true
+    # apt のキャッシュが新しいうちは何もしない（2 回目を changed にしない）。
+    cache_valid_time: 3600
+    # 1.9GB / 3vCPU の箱なので推奨パッケージは入れない（whois / python3-pyinotify /
+    # nftables は、backend = systemd + banaction = ufw のこの構成では使わない）。
+    # ただし backend = systemd は python3-systemd が要る（現行の 1.1.0-9 では
+    # Depends だが、Recommends に落ちても jail が起動できなくならないよう明示する）。
+    install_recommends: false
+
+# パッケージが /etc/fail2ban/jail.d を作るが、置き場を明示しておく
+# （--check では apt が走らないため、template の親ディレクトリを前提にしない）。
+# 0755 / root:root はパッケージと同じなので、実機では changed にならない。
+- name: jail の置き場を用意する
+  ansible.builtin.file:
+    path: "{{ fail2ban_jail_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: jail の設定を配置する
+  ansible.builtin.template:
+    src: jail.local.j2
+    dest: "{{ fail2ban_jail_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: fail2ban を再起動する
+
+# fail2ban-client -t は「設定ディレクトリ全体」を読むため、template の validate
+# （%s に一時ファイルが渡る）では使えない。配置した後に、配置済みの設定で検証する。
+# 順序が効いている: 配置 → 検証 → （handler で）再起動。検証に落ちれば
+# このタスクで play が止まり、壊れた設定は稼働中の fail2ban に入らない。
+- name: 配置した設定が fail2ban として妥当か検証する
+  ansible.builtin.command:
+    cmd: fail2ban-client -t
+  changed_when: false
+  # --check では上の template が実際には書かない（検証する対象が無い）。
+  when: not ansible_check_mode
+
+# 設定を反映してから起動状態を見る（新しい設定で動いているものを確かめる）。
+# ここで flush すると、通知済みの他のハンドラ（sshd の reload など）も
+# この位置で実行される。play の最後に回るはずだったものが早まるだけで、
+# どちらも「設定を書いた後に検証済み」の状態で実行される。
+- name: 設定変更をここで反映する
+  ansible.builtin.meta: flush_handlers
+
+- name: fail2ban を有効化して起動する
+  ansible.builtin.systemd:
+    name: "{{ fail2ban_service }}"
+    enabled: true
+    state: started
+  # --check では apt が導入しないため unit が無い（Issue #181 と同じ理由）。
+  when: not ansible_check_mode
+
+- name: sshd の jail が動いていることを確かめる
+  ansible.builtin.command:
+    cmd: fail2ban-client status sshd
+  register: fail2ban_sshd_status
+  changed_when: false
+  failed_when: false
+  # 起動直後は jail の準備ができていないことがある（数秒）。
+  retries: 5
+  delay: 2
+  until: fail2ban_sshd_status.rc == 0
+  when: not ansible_check_mode
+
+# 「サービスが active」ではなく「sshd を journald から読む jail が動いている」を見る。
+# backend = systemd が効いていれば、status の出力は File list ではなく
+# Journal matches になる（実機で確認した形）。
+- name: sshd の jail が journald を読んでいること
+  ansible.builtin.assert:
+    that:
+      - fail2ban_sshd_status.rc == 0
+      - "'Journal matches' in fail2ban_sshd_status.stdout"
+    fail_msg: >-
+      fail2ban の sshd jail が動いていないか、journald を読んでいません
+      （backend = systemd が効いていない可能性）。
+      `fail2ban-client status sshd` と `journalctl -u fail2ban` を確認してください。
+    quiet: true
+  when: not ansible_check_mode
+
+- name: sshd の jail の状態
+  ansible.builtin.debug:
+    msg: "{{ fail2ban_sshd_status.stdout_lines | default(['（--check のため未取得）']) }}"
+
+# 設定ファイルではなく、**稼働中の jail が実際に使っている照合条件**を見る。
+# Ubuntu 26.04 のパッケージ既定は `_SYSTEMD_UNIT=ssh.service + _COMM=sshd`
+# （両方一致）で、OpenSSH 10 の sshd-session が書く認証失敗の行は _COMM が
+# 合わず 1 行も入らない（= 永久に BAN しない）。このロールは unit だけの一致に
+# 変えているので、その値が入っていることを確かめる。
+- name: 稼働中の jail の journald 照合条件を取得する
+  ansible.builtin.command:
+    cmd: fail2ban-client get sshd journalmatch
+  register: fail2ban_sshd_journalmatch
+  changed_when: false
+  failed_when: false
+  when: not ansible_check_mode
+
+- name: 稼働中の jail が sshd のユニット全体を見ていること
+  ansible.builtin.assert:
+    that:
+      - fail2ban_sshd_journalmatch.rc == 0
+      - "('_SYSTEMD_UNIT=' ~ fail2ban_sshd_unit) in fail2ban_sshd_journalmatch.stdout"
+    fail_msg: >-
+      稼働中の sshd jail の journald 照合条件が
+      _SYSTEMD_UNIT={{ fail2ban_sshd_unit }} ではありません
+      （{{ fail2ban_sshd_journalmatch.stdout | default('取得できず') }}）。
+      `_COMM=sshd` が残っていると OpenSSH 10 の sshd-session のログを拾えず
+      BAN が一度も起きません。`fail2ban-client get sshd journalmatch` を確認してください。
+    quiet: true
+  when: not ansible_check_mode
+
+# 検知が実際に「見えている」かを、jail と同じ照合条件で journal を引いて見せる。
+# パッケージ既定の journalmatch（_COMM=sshd）のままだと、OpenSSH 10 の
+# sshd-session が書いた認証失敗の行は 1 行も入らない（= 永久に BAN しない）。
+# ここが空なら、その状態を疑う。実機での確かめ方は README 10 章。
+- name: 直近の sshd のログ（jail と同じ条件で検索）
+  ansible.builtin.command:
+    argv:
+      - journalctl
+      - --no-pager
+      - --quiet
+      - --output=short
+      - -n
+      - "3"
+      - "_SYSTEMD_UNIT={{ fail2ban_sshd_unit }}"
+  register: fail2ban_journal_tail
+  changed_when: false
+  failed_when: false
+  when: not ansible_check_mode
+
+- name: 直近の sshd のログに Invalid user が見えるか（0 件なら journalmatch を疑う）
+  ansible.builtin.debug:
+    msg: "{{ fail2ban_journal_tail.stdout_lines | default([]) }}"
+  when: not ansible_check_mode

@@ -12,11 +12,11 @@ ansible で再現できる状態にする。**
 - 実態に合わせて ansible を書く（縮小・理想化をしない）。
 - 実態が望ましくない箇所は、**隠さず ansible に明示したうえで**
   「望ましくない理由」と「将来こう直す」をコードのコメントに残す。
-- 実態と違うまま残した点・未対応事項は 15 章に一覧にする（勝手に導入しない）。
+- 実態と違うまま残した点・未対応事項は 16 章に一覧にする（勝手に導入しない）。
 
 | playbook | 責務 | 触るもの |
 |---|---|---|
-| `playbooks/site.yml` | OS 実態の再現 + 秘密ファイルの収束 + マルウェア対策 | apt、chrony、タイムゾーン、swap、unattended-upgrades、docker-ce、UFW、SSH、バックアップ cron、`~/.env` と `~/.sudo_pass`、ClamAV / rkhunter |
+| `playbooks/site.yml` | OS 実態の再現 + 秘密ファイルの収束 + マルウェア対策 | apt、chrony、タイムゾーン、swap、unattended-upgrades、docker-ce、UFW、SSH、fail2ban、バックアップ cron、`~/.env` と `~/.sudo_pass`、ClamAV / rkhunter |
 | `playbooks/app.yml` | アプリの反映 | rsync 転送、`.env`、Caddyfile、`compose build/up`、`REVISION`、ヘルス、スモーク |
 | `playbooks/rotate_sudo.yml` | sudo パスワードのローテーション（**明示実行のみ**） | `ubuntu` の OS パスワード、`~/.sudo_pass` |
 
@@ -26,7 +26,7 @@ ansible で再現できる状態にする。**
 |---|---|---|
 | `roles/common` | apt、タイムゾーン（Asia/Tokyo）、chrony、2GiB swap、unattended-upgrades | `site.yml`（タグ `common`） |
 | `roles/docker` | docker-ce 系を公式リポジトリ（keyring + deb822）から導入 | `site.yml`（タグ `docker`） |
-| `roles/security` | UFW（22/80/443）と SSH の明示化（drop-in + `SSHD_OPTS`） | `site.yml`（タグ `security`） |
+| `roles/security` | UFW（22/80/443）と SSH の明示化（drop-in + `SSHD_OPTS`）と fail2ban（#182） | `site.yml`（タグ `security` / `fail2ban`） |
 | `roles/backup` | `/etc/cron.d/agent-bank-backup` と logrotate | `site.yml`（タグ `backup`） |
 | `roles/secrets` | `~/.env` の権限、`~/.sudo_pass` の作成、`ROOT_PASSWORD` 行の削除、ローテーション | `site.yml`（タグ `secrets`）、`rotate_sudo.yml` |
 | `roles/malware` | ClamAV（週次）と rkhunter（日次）、systemd timer、logrotate | `site.yml`（タグ `malware`） |
@@ -88,6 +88,7 @@ ansible-playbook playbooks/app.yml
 ansible-playbook playbooks/site.yml --tags common   --check --diff
 ansible-playbook playbooks/site.yml --tags docker   --check --diff
 ansible-playbook playbooks/site.yml --tags security --check --diff
+ansible-playbook playbooks/site.yml --tags fail2ban --check --diff
 ansible-playbook playbooks/site.yml --tags backup   --check --diff
 ansible-playbook playbooks/site.yml --tags secrets  --check --diff
 ansible-playbook playbooks/site.yml --tags malware  --check --diff
@@ -115,13 +116,14 @@ ANSIBLE_CONFIG=ansible/ansible.cfg ansible-playbook -i ansible/inventory \
 |---|---|---|
 | `app_domain` | `rakuichi-rakumon.jp` | Caddy のサイトアドレス。空にすると HTTP 運用に戻る |
 | `force_ssl` | `true` | Rails の `force_ssl` + Cookie `secure`。**`app_domain` 必須**（誤設定は playbook が拒否） |
-| `admin_allowed_ips` | `""` | 管理画面の IP 許可リスト（#120）。**未対応事項**（15 章） |
+| `admin_allowed_ips` | `""` | 管理画面の IP 許可リスト（#120）。**未対応事項**（16 章） |
 | `app_build` | `true` | `docker compose build web worker` をやるか |
 | `smoke_enabled` | `true` | `script/smoke_check.rb` を回すか |
 | `os_upgrade` | `true` | apt の安全な更新をやるか（実態は未適用 24 件・reboot-required） |
 | `os_swap_enable` | `true` | `/swapfile`（2GiB）を用意するか |
 | `os_unattended_upgrades_enable` | `true` | unattended-upgrades を有効にするか |
 | `ufw_enable` | `true` | UFW を触るか |
+| `fail2ban_ignoreip` | `[]` | BAN しない IP（リスト）。既定は空（10 章） |
 | `sudo_secrets_manage` | `true` | `~/.env` / `~/.sudo_pass` の収束をやるか |
 | `sudo_pass_overwrite` | `false` | vault と `~/.sudo_pass` が食い違うとき上書きするか（既定は「せずに止まる」。`roles/secrets/defaults`） |
 | `malware_enabled` | `true` | ClamAV / rkhunter を適用するか |
@@ -492,7 +494,7 @@ sudo apt-get purge -y clamav clamav-freshclam rkhunter
 flowchart TD
     A["site.yml"] --> B["common: apt / Asia-Tokyo / chrony / swap 2GiB / unattended-upgrades"]
     A --> C["docker: keyring → deb822 → docker-ce 系"]
-    A --> D["security: UFW 22/80/443 + SSH の明示化"]
+    A --> D["security: UFW 22/80/443 + SSH の明示化 + fail2ban"]
     A --> E["backup: cron.d + logrotate"]
     A --> F["secrets: ~/.env / ~/.sudo_pass"]
     A --> G["malware: ClamAV / rkhunter"]
@@ -597,7 +599,7 @@ sudo logrotate --debug /etc/logrotate.d/agent-bank-backup
 | `/etc/default/ssh` の `SSHD_OPTS="-oPasswordAuthentication=no"` | **これ 1 行だけ**が実効 no の根拠 |
 | `/etc/ssh/sshd_config.d/` は空 | drop-in は置かれていない |
 | `ubuntu` にパスワードが設定されている（`P`） | 上の 1 行が外れるとパスワードで入れる |
-| fail2ban なし・7 日で `Invalid user` 9909 件 | 総当たりは常時来ている |
+| fail2ban なし・7 日で `Invalid user` 9909 件 | 総当たりは常時来ている（→ 10 章で fail2ban を入れる） |
 
 **望ましくない理由:**
 
@@ -642,7 +644,214 @@ ssh ubuntu@153.126.189.79 'sudo passwd -l ubuntu'
 
 ---
 
-## 10. アプリ反映（`app.yml`）
+## 10. fail2ban（Issue #182 / タグ `fail2ban`）
+
+SSH の反復試行を遮断する。`jimlux/ansible` の `roles/security`（fail2ban 込み）を
+Ubuntu 26.04 向けに移植したもの。実態（Issue #181）は **fail2ban 無しで
+7 日間に `Invalid user` 9909 件**。パスワード認証は無効なので今は「ユーザー名の
+探索」で止まっているだけだが、1 行外れた日に総当たりが成立する。
+
+| 元（RHEL 9） | 移植後（Ubuntu 26.04） |
+|---|---|
+| `dnf` + EPEL | `apt`（`fail2ban` + `python3-systemd`） |
+| `banaction = firewallcmd-ipset` | `banaction = ufw`（UFW は既に運用中） |
+| `/etc/fail2ban/jail.local` | `/etc/fail2ban/jail.d/lamprey.local` |
+| タスク内で無条件に再起動 | handler（設定が変わったときだけ） |
+| `bantime.increment`（1h → 2h → 4h … 最大 1 週間） | **入れない**（誤検知した IP が 1 週間戻らない） |
+
+置き場を `jail.local` ではなく `jail.d/lamprey.local` にしているのは、
+`jail.conf` がパッケージ更新で上書きされうるため。`jail.d/` のファイルは
+`jail.conf` の後に読まれるので、更新しても値が消えない（同梱の
+`jail.d/defaults-debian.conf` より後になるようファイル名を選んでいる）。
+
+### 設定値と根拠
+
+`roles/security/templates/jail.local.j2` → `/etc/fail2ban/jail.d/lamprey.local`。
+
+| 項目 | 値 | 根拠 |
+|---|---|---|
+| `[DEFAULT] backend` | `systemd` | 下記（journald と rsyslog の二重記録） |
+| `[DEFAULT] banaction` | `ufw` | 下記（iptables 直叩きとの違い） |
+| `[DEFAULT] maxretry` | `5` | 誤検知で締め出されないよう、まず 5 回から |
+| `[DEFAULT] findtime` | `10m` | 10 分で 5 回。実測の攻撃量なら数分で当たる |
+| `[DEFAULT] bantime` | `1h` | まず短く。誤検知しても 1 時間で戻る |
+| `[DEFAULT] ignoreip` | `fail2ban_ignoreip`（既定は空） | 運用元の固定 IP を入れる口（下記） |
+| `[sshd] enabled` | `true` | |
+| `[sshd] port` | `ufw_ssh_port`（= 22） | UFW の許可と同じ値を正本にする（`port = ssh` でも 22 に解決されるが、値を 2 か所に持つとずれる） |
+| `[sshd] mode` | `normal` | 既定。`Invalid user <name> from <IP>` は normal で当たる（後述の実測） |
+| `[sshd] journalmatch` | `_SYSTEMD_UNIT=ssh.service` | パッケージ既定から**変えている**（後述） |
+
+### `backend = systemd` を選ぶ理由（journald と rsyslog の二重記録）
+
+このホストは `ForwardToSyslog=yes` で、sshd のログは journald と
+`/var/log/auth.log` の両方に書かれている。
+
+- `backend = auto` は「存在するファイル」を選ぶため、二重記録のあるホストでは
+  rsyslog 側の `/var/log/auth.log` を読む。すると rsyslog が止まった・
+  ローテートで取りこぼした分が**そのまま検知漏れ**になる。しかも
+  「どちらを読んでいるか」が設定から読めない。
+- 同じ行が二重に数えられる心配は無い（fail2ban は 1 つの sink しか読まない）。
+  問題は「正本がどちらか」が曖昧になること。
+- journald は sshd が必ず書く一次記録（`ForwardToSyslog` の設定に依存しない）。
+  よって journald を正本にする。
+
+補足: Ubuntu 26.04 のパッケージは `jail.d/defaults-debian.conf` で
+`[sshd] backend = systemd` を既に設定している。このロールは `[DEFAULT]` に
+書いて、将来 sshd 以外の jail を足したときも同じ扱いになるようにしている。
+
+### `journalmatch` を `_SYSTEMD_UNIT=ssh.service` にしている理由（重要）
+
+パッケージ既定は `_SYSTEMD_UNIT=ssh.service + _COMM=sshd`（**両方一致**）。
+ところが Ubuntu 26.04 の OpenSSH 10.2 は、接続ごとの処理を `sshd-session` に
+分けている。認証失敗のログを書くのはその `sshd-session` なので、journald の
+`_COMM` は `sshd-session` になり、既定のままだと **1 行も一致しない**。
+サービスは `active`、jail も `status` に出るので、**BAN が一度も起きないことに
+気づかない**のが怖いところ。
+
+実測（`ubuntu:26.04` のコンテナ / OpenSSH 10.2p1）:
+
+| 調べたこと | 結果 |
+|---|---|
+| `ps -eo comm,args`（接続を保持した状態） | listener は `sshd`、接続処理は `sshd-session`（`sshd-session: [accepted]`） |
+| `/proc/<pid>/comm` | `sshd-session`（systemd の `_COMM` はこの値） |
+| 子プロセスの cgroup | `ssh.service` のまま（listener も接続処理も unit 一致で拾える） |
+
+そこで unit だけの一致にした。`_COMM` を足すと OpenSSH の内部構成に依存し続ける
+（また改名されたら静かに壊れる）ので、unit に寄せる。
+
+これは `--check` では確かめられないため、本適用では
+`fail2ban-client get sshd journalmatch` の結果を assert している（違えば止まる）。
+
+### `banaction = ufw` を選ぶ理由（iptables 直叩きとの違い）
+
+`iptables` を直接叩くと、UFW が管理していないチェーンにルールが入る。
+`ufw reload` で消えるのか残るのかが読めず、「何が通信を止めているか」を
+UFW の一覧だけでは説明できなくなる。
+
+`banaction = ufw` にすると、fail2ban 1.1.0 の ufw action は
+`ufw prepend reject from <IP> to any comment "by Fail2Ban after N attempts ..."`
+を実行する。結果は `ufw status` に出る（実測・ufw 0.36.2）:
+
+```
+To                         Action      From
+--                         ------      ----
+Anywhere                   REJECT IN   203.0.113.7   # by Fail2Ban after 5 attempts against sshd
+22/tcp                     ALLOW IN    Anywhere
+```
+
+- `prepend`（先頭に挿入）なので `22/tcp ALLOW` より先に評価される。
+  末尾に足す `deny` だと ALLOW に負けて BAN が効かない。
+- 解除も `ufw delete reject from <IP> to any` で、UFW の一覧から消える。
+- IPv6 も同じ action で入る（実測: `Anywhere (v6)  REJECT IN  2001:db8::1`）。
+- `blocktype` は action の既定（`reject`）のまま。無言で捨てたいときは
+  `banaction = ufw[blocktype=deny]` にする。
+
+### 導入と確認（サーバー上）
+
+```bash
+# jail が動いているか（backend = systemd なら File list ではなく Journal matches）
+sudo fail2ban-client status sshd
+# => Status for the jail: sshd
+#    |- Filter
+#    |  |- Currently failed: 0
+#    |  |- Total failed: 12       <- 検知した行数。増えていなければ journalmatch を疑う
+#    |  `- Journal matches: _SYSTEMD_UNIT=ssh.service
+#    `- Actions
+#       |- Currently banned: 1
+#       `- Banned IP list: 203.0.113.7
+
+# BAN 中の IP
+sudo fail2ban-client get sshd banned
+# 稼働中の照合条件（パッケージ既定に戻っていないか）
+sudo fail2ban-client get sshd journalmatch
+# UFW 側の見え方
+sudo ufw status | grep -i reject
+# fail2ban 自身のログ（検知・BAN・解除）
+sudo journalctl -u fail2ban -n 30
+sudo tail -20 /var/log/fail2ban.log
+```
+
+`Total failed` が 0 のまま増えないときは、`journalmatch` が当たっていない
+（10 章の「重要」）。次で実際の行が見えるかを確かめる。
+
+```bash
+sudo journalctl --no-pager -o verbose -n 20 _SYSTEMD_UNIT=ssh.service | grep -E '_COMM|MESSAGE' | tail -20
+sudo journalctl --no-pager -n 5 _SYSTEMD_UNIT=ssh.service | grep 'Invalid user'
+```
+
+### 誤検知で締め出されたとき（自分が BAN された）
+
+```bash
+# 1) その場で解除（UFW の REJECT も消える）
+sudo fail2ban-client set sshd unbanip 203.0.113.5
+
+# 2) 再発防止: BAN しない IP に足す（inventory/group_vars/all/vars.yml）
+#    fail2ban_ignoreip: ["203.0.113.5"]
+cd ansible
+ansible-playbook playbooks/site.yml --tags fail2ban --check --diff
+ansible-playbook playbooks/site.yml --tags fail2ban
+```
+
+`ignoreip` は `[DEFAULT]` に出すので、sshd 以外の jail を足しても効く。
+CIDR（`203.0.113.0/24`）と IPv6（`2001:db8::/32`）も書ける。
+値はスペース区切り 1 行（`join(' ')`）で `jail.d/lamprey.local` に描画される。
+
+> **サーバーに入れなくなったときの最後の手段**: 別経路（VPS のコンソール）から
+> `sudo fail2ban-client unban --all` または
+> `sudo ufw delete reject from <自分の IP> to any`。
+> fail2ban を stop しても UFW の REJECT は残る（消すのは unban の役目）。
+
+### 強め方（実機で 1 週間見てから）
+
+初期値は「誤検知で締め出されない」ことを優先している。実績を見てから次へ。
+
+| 段階 | 変える場所 | 内容 |
+|---|---|---|
+| 1 | `roles/security/defaults/main.yml` の `fail2ban_bantime` | `1h` → `1d`（再犯を 1 日止める） |
+| 2 | 同 `fail2ban_maxretry` | `5` → `3`（当たりやすくする。誤検知も増える） |
+| 3 | `templates/jail.local.j2` | `bantime.increment = true` / `factor = 2` / `maxtime = 1w`（再犯ごとに 1h → 2h → 4h …） |
+
+`bantime.increment` を最初から入れない理由: 誤検知した IP が最大 1 週間
+戻らなくなる。jimlux はこれを入れているが、運用元の固定 IP が確定していない
+現時点では入れない（`ignoreip` を埋めてから）。
+
+### `--check` での挙動
+
+`--check` では `apt` が実導入しないため、導入後にしか存在しないものを触る
+タスク（`fail2ban-client -t`、`systemctl`、`fail2ban-client status`）は
+`when: not ansible_check_mode` で外してある。外さないと未導入ホストのドライランが
+「unit が無い」「設定が無い」で落ちる（`malware` ロールで踏んだのと同じ形）。
+
+`--check` で「変わる」と出るのは `apt`（新規導入）と `template`（jail の新規作成）
+だけ。`file`（`jail.d`）はパッケージが既に同じ権限で作っているので無変化。
+
+### 冪等性の根拠（2 回目は changed 0）
+
+| タスク | 2 回目が changed にならない理由 |
+|---|---|
+| `apt`（`state: present` + `cache_valid_time: 3600`） | 導入済みなら何もしない |
+| `file`（`jail.d` を 0755 root:root） | パッケージが同じ状態で作るので無変化 |
+| `template`（`jail.d/lamprey.local`） | 内容が同じなら書かない → handler も通知されない |
+| `fail2ban-client -t` | `changed_when: false`（読むだけ） |
+| `systemd`（`enabled: true` + `state: started`） | 既に enabled / active なら無変化 |
+| `status` / `get journalmatch` / `journalctl` / `debug` | `changed_when: false`（読むだけ） |
+
+再起動は `template` が changed のときだけ（handler）。`apt` が新しい版を入れた
+だけでは再起動しない（次回の `--tags fail2ban` か手動 restart まで旧設定で動く）。
+
+### ロールバック
+
+```bash
+sudo fail2ban-client unban --all          # 先に BAN を消す（stop すると消せない）
+sudo systemctl disable --now fail2ban
+sudo rm /etc/fail2ban/jail.d/lamprey.local
+sudo apt-get remove --purge fail2ban python3-systemd
+sudo ufw status | grep -i reject          # 残っていないこと
+```
+
+---
+
+## 11. アプリ反映（`app.yml`）
 
 `script/deploy_production.sh` と同じ流れを ansible にしたもの。今回そろえた点:
 
@@ -678,7 +887,7 @@ rsync は同じ内容を送る。`app.yml` は `app_domain` の有無に応じ�
 
 ---
 
-## 11. 実行順序と、実行してはいけないタイミング
+## 12. 実行順序と、実行してはいけないタイミング
 
 ### 順序
 
@@ -714,7 +923,7 @@ ansible-playbook playbooks/app.yml                   # 4. アプリの適用
 
 ---
 
-## 12. 本番で実行する前に（`--check --diff`）
+## 13. 本番で実行する前に（`--check --diff`）
 
 **本番 VPS には、このブランチの内容をまだ適用していない。** 適用は次の順で行う。
 
@@ -728,7 +937,8 @@ ansible-playbook playbooks/site.yml --list-tasks     # タグごとのタスク�
 # 1) 秘密ファイルの収束だけを先に確認（差分が「0600」と「1 行削除」だけか）
 ansible-playbook playbooks/site.yml --tags secrets --check --diff
 
-# 2) OS 実態の差分（apt / chrony / swap / unattended / docker / UFW / SSH / cron）
+# 2) OS 実態の差分（apt / chrony / swap / unattended / docker / UFW / SSH /
+#    fail2ban / cron）
 ansible-playbook playbooks/site.yml --check --diff
 
 # 3) 本適用
@@ -749,6 +959,9 @@ ansible-playbook playbooks/site.yml
 - `/etc/fstab` の差分が `swap` の **1 行追加**だけであること
 - Docker は `docker.io` を入れない（`docker-ce` 系の 5 パッケージ）こと
 - ClamAV / rkhunter のパッケージが「新規導入」、timer が「作成」であること
+- fail2ban のパッケージ 2 つ（`fail2ban` / `python3-systemd`）が「新規導入」、
+  `/etc/fail2ban/jail.d/lamprey.local` が「作成」であること
+  （`--check` では `fail2ban-client -t` とサービスの起動を行わないので落ちない）
 
 > `--check` が失敗しうる箇所（どちらも「まだ管理していないホスト」でのみ）:
 > - `roles/docker` の `apt name=docker-ce`: apt のキャッシュに
@@ -759,7 +972,7 @@ ansible-playbook playbooks/site.yml
 
 ---
 
-## 13. 検証の記録（本番未適用）
+## 14. 検証の記録（本番未適用）
 
 手元（macOS / ansible-core 2.17.14）と、使い捨ての Ubuntu 26.04
 コンテナ（systemd 起動・`--privileged`）で実施した。**本番 VPS には
@@ -775,16 +988,18 @@ ANSIBLE_VAULT_PASSWORD_FILE=/tmp/dummy-pass ansible-playbook playbooks/rotate_su
 ansible-inventory --list   # OK
 ```
 
-タグごとのタスク数（`--list-tasks`。`import_role` 化したので中身も見える）:
+タグごとのタスク数（`--list-tasks` の行数。play の見出しと `always` の 1 タスクを
+含む。2026-12 に再測）:
 
 | タグ | タスク数 |
 |---|---|
-| `common` | 26 |
-| `docker` | 13 |
-| `security` | 21 |
-| `backup` | 7 |
-| `secrets` | 10 |
-| `malware` | 29 |
+| `common` | 28 |
+| `docker` | 15 |
+| `security` | 38 |
+| `fail2ban` | 15（`security` の内数） |
+| `backup` | 9 |
+| `secrets` | 12 |
+| `malware` | 31 |
 
 ### テンプレートの描画と、本物のツールでの検証
 
@@ -797,6 +1012,21 @@ ansible-inventory --list   # OK
 | `docker.sources.j2` | `apt-get update` + `apt-cache policy` | `docker-ce 5:29.10.2-1~ubuntu.26.04~resolute` / `docker-compose-plugin 5.8.1-…` を解決 |
 | `agent-bank-backup.cron.j2` | 7 フィールド + `bash -n` | OK（`0 18 * * * root …`） |
 | `agent-bank-backup.logrotate.j2` | `logrotate --debug` | OK（weekly / 8 rotations） |
+| `jail.local.j2`（#182） | `fail2ban-client -t` + `fail2ban-client -d`（解釈後の実効値） | OK / `addaction ufw` / `addjournalmatch _SYSTEMD_UNIT=ssh.service` / `maxretry 5` / `findtime 10m` / `bantime 1h` |
+
+### fail2ban の検証（#182）
+
+本番には適用していない。以下はすべて**本番に触らずに行った検証**。
+
+| 検証 | 方法 | 結果 |
+|---|---|---|
+| 構文 | `site.yml --syntax-check` | OK |
+| タグの継承 | `--tags fail2ban --list-tasks` / `--tags security --list-tasks` | 前者は fail2ban の 13 タスク、後者は security の 36 タスク + fail2ban 13 タスク（両方に出る） |
+| 設定の妥当性 | `ubuntu:26.04` に `fail2ban`（1.1.0-9）を入れ、描画した `lamprey.local` を `jail.d/` に置いて `fail2ban-client -t` | `OK: configuration test is successful` |
+| 実効値 | `fail2ban-client -d`（設定を解釈した結果） | `addaction ufw` / `maxretry 5` / `findtime 10m` / `bantime 1h` / `addjournalmatch _SYSTEMD_UNIT=ssh.service`。空の `ignoreip` もエラーにならない（`addignoreip` のみ） |
+| フィルタが当たるか | `fail2ban-regex`（sshd / normal）に実ログ形式を食わせた | `Invalid user admin from 203.0.113.7 port …` が matched（6 行中 5 行、残り 1 行は `Connection closed by authenticating user` = normal では対象外） |
+| BAN の形 | `ufw 0.36.2` に `ufw prepend reject from 203.0.113.7 to any comment …`（action と同じ形） | `ufw status` に `Anywhere  REJECT IN  203.0.113.7  # by Fail2Ban …` が **ALLOW より上**に出る。IPv6（`2001:db8::1`）も `Anywhere (v6)  REJECT IN` で入り、`ufw delete …` で消える |
+| `_COMM` の実態 | コンテナで sshd を起動し、接続を保持したまま `ps -eo comm,args` / `/proc/<pid>/comm` | listener = `sshd`、接続処理 = `sshd-session`（OpenSSH 10.2p1）→ 10 章の `journalmatch` の根拠 |
 
 ### 使い捨て Ubuntu 26.04 での実行（本番ではない）
 
@@ -836,6 +1066,7 @@ ansible-inventory --list   # OK
 | `include_role` に付けたタグが中のタスクに継承されず、`--tags secrets` / `--tags malware` が**何も実行していなかった**（2.17 / 2.22 で再現） | `import_role`（静的）に変更。`--tags malware --list-tasks` で 29 タスクが見えることを確認 |
 | `--check` で「apt がまだ導入していないファイル」を触って失敗（rkhunter.conf / logrotate の検証 / freshclam / timer） | `when: not ansible_check_mode` を付け、理由をコメントに残した |
 | `--check` で ClamAV の DB 待ちが 45 回リトライ（15 分）していた | 同上 |
+| fail2ban のパッケージ既定 `journalmatch`（`+ _COMM=sshd`）は OpenSSH 10 の `sshd-session` を 1 行も拾わず、BAN が一度も起きない（#182） | `journalmatch = _SYSTEMD_UNIT=ssh.service` に変更し、稼働中の値も `fail2ban-client get sshd journalmatch` で assert |
 
 ### 実機でしか確認できないこと（未実施）
 
@@ -844,10 +1075,15 @@ ansible-inventory --list   # OK
 - SSH 越しの `sudo -k -S -p '' true`（`~/.sudo_pass` の収束時）
 - `sshd` の restart でセッションが切れないこと
 - 本番での 2 回目 `changed=0`
+- fail2ban が journald を実際に読んで BAN するまでの E2E（手元の環境では
+  systemd 入りコンテナが起動できず、journald を読む経路は未実行。初回の実機適用で
+  `Total failed` が増えることと `Banned IP list` を確認する。10 章）
+- `ufw` の REJECT ルールが実機の `ufw status` で見えること（形はコンテナの
+  ufw 0.36.2 で確認済み。実機の UFW は既に active）
 
 ---
 
-## 14. ドメイン確定後の手順
+## 15. ドメイン確定後の手順
 
 オーナー向けの手順書は [`documents/guides/domain_setup.md`](../documents/guides/domain_setup.md)。
 ドメイン取得 → DNS → パケットフィルタ → `app_domain` 指定で反映 → `force_ssl=true`、の順。
@@ -855,7 +1091,7 @@ ansible-inventory --list   # OK
 
 ---
 
-## 15. 実態と違うまま残した点・未対応事項
+## 16. 実態と違うまま残した点・未対応事項
 
 ### ansible が実態に足す差分（適用すると変わる点）
 
@@ -868,12 +1104,12 @@ ansible-inventory --list   # OK
 | `/etc/logrotate.d/agent-bank-backup` に `missingok` / `notifempty` | 初回実行前に logrotate がエラーを出さないため。結果は同じ |
 | `/opt/agent-bank/REVISION` を新設 | `.git` を送らないので、稼働 commit の手がかりが要る |
 | `docker.sources` をコメント付きの deb822 で書き直す | フィールドは実態と同じ（Types / URIs / Suites / Components / Architectures / Signed-By）。`--diff` で確認してから適用する |
+| **fail2ban を新規導入**（パッケージ 2 / `jail.d/lamprey.local` / サービス有効化）（#182） | 実態に無いものを足す唯一の箇所。SSH の反復試行（7 日で `Invalid user` 9909 件）に対する防御が今は無いため。`--check --diff` で jail の中身を先に見る |
 
 ### 未対応（実態のまま。勝手に導入しない）
 
 | 項目 | いまの扱い | 理由 | 将来こう直す |
 |---|---|---|---|
-| fail2ban なし（7 日で `Invalid user` 9909 件） | 入れない | 実態に無い。UFW + 鍵認証で運用している。jimlux 版は fail2ban を入れるが、jail の調整（自分の IP を BAN しない等）に実機検証が要る | `roles/security` に fail2ban を足す。まず `--check` で jail.local の内容を確認してから |
 | `Invalid user` のログ監視なし | 何もしない | 監視基盤が無い | journald の集約か、`lastb` の日次レポート |
 | Docker の build cache 18GB が未管理 | 何もしない | `docker builder prune` は次のビルドを遅くする。実行タイミングは人の判断 | systemd timer で `docker builder prune --keep-storage 5GB` を週次 |
 | journald の容量上限なし | 何もしない | 実態は既定（FS の 10%）。jimlux は `SystemMaxUse` を絞っている | `roles/common` に journald の drop-in を足す（要実測） |
