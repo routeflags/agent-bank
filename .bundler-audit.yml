@@ -1,0 +1,250 @@
+# bundler-audit の設定。`bundle exec bundler-audit check --update` が自動で読む。
+#
+# 目的:
+#   ここに載っているものだけを「理由付きで見送る」。新しく検出された脆弱性は CI で落とす。
+#
+# ルール:
+#   1. 追加するときは「なぜ今上げないか」「どの改修（FIX-*）で解消するか」を必ず書く。
+#   2. gem を更新して解消したら、その gem のブロックごと消す（残すと再発を検知できない）。
+#   3. FIX-* の一覧と全体の棚卸しは documents/guides/dependency_security_audit.md。
+#
+# フォーマット上の注意:
+#   bundler-audit が読むのは `ignore:` の配列だけ（gem 単位のキーは持てない）ため、
+#   理由は YAML コメントとして各 gem の直前に置いている。
+ignore:
+
+  # ── 本番の Critical（最優先） ─────────────────────────────────────────────
+  # passenger 6.0.27（2 件: Critical 1 / High 1）
+  #   対応: FIX-PASSENGER
+  #   理由: 本番 Web サーバー。修正版は 6.2.2 以上（6 系）または 7.0.1 以上。デプロイ手順（ansible / Passenger 設定）とセットで検証する必要があるため本 PR では上げない。
+  - GHSA-h72w-932f-78mf
+  - GHSA-mcc6-9385-p432
+
+  # image_processing 1.14.0（2 件: Critical 2）
+  #   対応: FIX-IMAGE-PROCESSING
+  #   理由: 画像変換（アバター等）。修正版は 2.0.1 / 2.0.3。1 系 → 2 系で API が変わり、アップロード・プレビュー系の実機確認が必要。
+  - GHSA-jm85-wxjw-3vv5
+  - GHSA-v99p-m5vm-fqqc
+
+  # ── WebSocket（ActionCable 経由で本番到達） ─────────────────────────────────────────────
+  # websocket-driver 0.8.0（9 件: Critical 1 / High 5 / Unknown 3）
+  #   対応: FIX-WEBSOCKET
+  #   理由: ActionCable（本番）と poltergeist（テスト）が依存。修正版は 0.9.2。Critical 1 件を含むため、パッチ更新の中では最優先。
+  - CVE-2026-140016
+  - CVE-2026-140011
+  - CVE-2026-140015
+  - CVE-2026-144293
+  - CVE-2026-144294
+  - CVE-2026-61666
+  - CVE-2026-54463
+  - CVE-2026-54464
+  - CVE-2026-54465
+
+  # websocket-extensions 0.1.5（1 件: High 1）
+  #   対応: FIX-WEBSOCKET
+  #   理由: websocket-driver の依存。修正版は 0.2.0。websocket-driver と同時に上げる。
+  - CVE-2026-140011
+
+  # ── Rails 本体と同梱ライブラリ（8.1.x のパッチ更新でまとめて解消） ─────────────────────────────────────────────
+  # activestorage 8.1.2（13 件: Critical 1 / High 1 / Medium 5 / Low 1 / Unknown 5）
+  #   対応: FIX-RAILS-PATCH
+  #   理由: Rails 8.1.2 の同梱コード。修正版は 8.1.x のパッチ版で、`bundle update rails` 1 回でまとめて検証する。
+  - CVE-2026-122006
+  - GHSA-v924-7rp8-4mxh
+  - CVE-2026-33658
+  - GHSA-3w93-6hmw-whh4
+  - GHSA-4v2w-w6g6-f8f8
+  - GHSA-hfr4-8rjc-97m2
+  - GHSA-p2pm-g2h6-7j5j
+  - GHSA-3f4q-8x5m-76v8
+  - CVE-2026-33173
+  - CVE-2026-33174
+  - CVE-2026-33195
+  - CVE-2026-33202
+  - CVE-2026-66066
+
+  # actionpack 8.1.2（8 件: High 2 / Medium 4 / Low 1 / Unknown 1）
+  #   対応: FIX-RAILS-PATCH
+  #   理由: Rails 本体（同上）。
+  - GHSA-2gff-2mmg-m73p
+  - GHSA-wm3x-v3qw-4jh3
+  - GHSA-2586-8ghr-69fj
+  - GHSA-r9jg-fmfx-2gv6
+  - GHSA-rwvh-fw6r-pwvp
+  - GHSA-x6mj-8jx9-qhqv
+  - GHSA-gmj8-hvj3-49mw
+  - CVE-2026-33167
+
+  # actionview 8.1.2（5 件: Medium 4 / Unknown 1）
+  #   対応: FIX-RAILS-PATCH
+  #   理由: Rails 本体（同上）。
+  - GHSA-2p2f-4rq4-gjwc
+  - GHSA-68p9-83h6-5wpj
+  - GHSA-rq8q-p985-fjq7
+  - GHSA-v6rj-xm57-3p59
+  - CVE-2026-33168
+
+  # activesupport 8.1.2（5 件: High 1 / Medium 1 / Unknown 3）
+  #   対応: FIX-RAILS-PATCH
+  #   理由: Rails 本体（同上）。
+  - GHSA-8474-xrp6-wh69
+  - GHSA-2w9f-fxwj-w2qf
+  - CVE-2026-33169
+  - CVE-2026-33170
+  - CVE-2026-33176
+
+  # actionmailbox 8.1.2（1 件: Low 1）
+  #   対応: FIX-RAILS-PATCH
+  #   理由: Rails 本体（同上）。
+  - GHSA-5957-c7qm-m469
+
+  # rack 2.2.23（7 件: High 1 / Medium 4 / Low 2）
+  #   対応: FIX-RACK-PATCH
+  #   理由: 修正版は 2.2.26。`activerecord-session_store ~> 2.0` と `rack-attack ~> 6.6` が rack < 3 を要求するため、2.2 系のパッチで解消する。
+  - GHSA-5v64-555j-wjxm
+  - CVE-2026-142590
+  - CVE-2026-142591
+  - CVE-2026-142593
+  - GHSA-wvg4-6p58-3gh3
+  - CVE-2026-142594
+  - GHSA-p8x9-v4hv-2w4g
+
+  # loofah 2.25.1（8 件: Medium 5 / Unknown 3）
+  #   対応: FIX-HTML-PATCH
+  #   理由: HTML サニタイズ。修正版は 2.25.3（パッチ更新）。
+  - CVE-2026-73490
+  - GHSA-345x-3rq2-jfrm
+  - GHSA-h6v6-rg66-fqj4
+  - GHSA-m3x9-938q-5767
+  - GHSA-mf2j-8f84-cc9q
+  - CVE-2026-73491
+  - GHSA-5qhf-9phg-95m2
+  - GHSA-p9wj-w8xq-vjx6
+
+  # rails-html-sanitizer 1.7.0（3 件: Medium 2 / Unknown 1）
+  #   対応: FIX-HTML-PATCH
+  #   理由: HTML サニタイズ。修正版は 1.7.2（パッチ更新）。
+  - GHSA-cpgf-5mjf-73p7
+  - GHSA-h7wh-q2qr-458c
+  - CVE-2026-73648
+
+  # ── HTML / URL パーサ（パッチ・マイナー更新） ─────────────────────────────────────────────
+  # nokogiri 1.19.2（14 件: High 1 / Medium 1 / Low 2 / Unknown 10）
+  #   対応: FIX-PARSE-PATCH
+  #   理由: 修正版は 1.19.5。
+  - CVE-2026-79770
+  - CVE-2026-79771
+  - GHSA-8678-w3jw-xfc2
+  - GHSA-v995-44v6-5fqm
+  - GHSA-3w22-6jfg-527w
+  - GHSA-4p39-36wj-23h4
+  - GHSA-5prr-v3j2-97mh
+  - GHSA-5v8h-3h3q-446p
+  - GHSA-9cv2-cfxc-v4v2
+  - GHSA-g9g8-vgvw-g3vf
+  - GHSA-p67v-3w7g-wjg7
+  - GHSA-phwj-rprq-35pp
+  - GHSA-wfpw-mmfh-qq69
+  - GHSA-wjv4-x9w8-wm3h
+
+  # crass 1.0.6（5 件: Unknown 5）
+  #   対応: FIX-PARSE-PATCH
+  #   理由: 修正版は 1.0.8。
+  - CVE-2026-116695
+  - CVE-2026-61845
+  - CVE-2026-61846
+  - CVE-2026-61847
+  - CVE-2026-61848
+
+  # addressable 2.9.0（19 件: Medium 11 / Low 8）
+  #   対応: FIX-PARSE-PATCH
+  #   理由: 修正版は 2.10.0。
+  - CVE-2026-126350
+  - CVE-2026-126351
+  - CVE-2026-126352
+  - CVE-2026-141526
+  - CVE-2026-141527
+  - CVE-2026-141528
+  - CVE-2026-141538
+  - CVE-2026-141539
+  - GHSA-4w5q-wg7v-w6gp
+  - GHSA-8gmh-2hhj-2hv9
+  - GHSA-9crm-g4mf-wc5j
+  - CVE-2026-141524
+  - CVE-2026-141530
+  - CVE-2026-141531
+  - CVE-2026-141532
+  - CVE-2026-141535
+  - CVE-2026-141536
+  - CVE-2026-141537
+  - GHSA-539f-xcgw-2gjg
+
+  # ── その他の実行時依存（パッチ更新） ─────────────────────────────────────────────
+  # concurrent-ruby 1.3.6（3 件: High 1 / Medium 1 / Unknown 1）
+  #   対応: FIX-PATCH-OTHERS
+  #   理由: 修正版は 1.3.7。
+  - CVE-2026-54904
+  - CVE-2026-54905
+  - CVE-2026-54906
+
+  # msgpack 1.8.0（2 件: High 1 / Unknown 1）
+  #   対応: FIX-PATCH-OTHERS
+  #   理由: 修正版は 1.8.7（bootsnap 経由）。
+  - CVE-2026-126366
+  - CVE-2026-54522
+
+  # json 2.19.3（1 件: Low 1）
+  #   対応: FIX-PATCH-OTHERS
+  #   理由: 修正版は 2.19.9。
+  - CVE-2026-54696
+
+  # bcrypt 3.1.21（1 件: Unknown 1）
+  #   対応: FIX-PATCH-OTHERS
+  #   理由: 修正版は 3.1.22。
+  - CVE-2026-33306
+
+  # mail 2.9.0（1 件: Medium 1）
+  #   対応: FIX-PATCH-OTHERS
+  #   理由: 修正版は 2.9.1。
+  - CVE-2026-63435
+
+  # net-imap 0.6.2（8 件: High 1 / Medium 2 / Low 1 / Unknown 4）
+  #   対応: FIX-PATCH-OTHERS
+  #   理由: 修正版は 0.6.4.1（mail 経由）。
+  - CVE-2026-42258
+  - CVE-2026-47240
+  - CVE-2026-47242
+  - CVE-2026-47241
+  - CVE-2026-42245
+  - CVE-2026-42246
+  - CVE-2026-42256
+  - CVE-2026-42257
+
+  # faraday 1.10.5（1 件: High 1）
+  #   対応: FIX-PATCH-OTHERS
+  #   理由: 修正版は 1.10.6。`~> 1.10.5` の範囲内で上げられる。
+  - CVE-2026-54297
+
+  # oauth2 2.0.18（1 件: High 1）
+  #   対応: FIX-PATCH-OTHERS
+  #   理由: 修正版は 2.0.22。SNS ログイン（Google / LinkedIn）の経路なので実機確認が要る。
+  - CVE-2026-54603
+
+  # ── Rack 3 への移行が前提（今回は上げられない） ─────────────────────────────────────────────
+  # sinatra 3.2.0（2 件: Medium 1 / Unknown 1）
+  #   対応: FIX-RACK3
+  #   理由: fake_stripe（テスト専用）の依存。修正版は 4.1.0 以上だが Sinatra 4 は rack >= 3 を要求し、現行 rack 2.2 と両立しない（`activerecord-session_store` が rack < 3 を要求）。
+  - CVE-2024-21510
+  - CVE-2025-61921
+
+  # rack-protection 3.2.0（2 件: High 1 / Low 1）
+  #   対応: FIX-RACK3
+  #   理由: omniauth（本番）と sinatra（テスト）の依存。修正版 4.2.2 は rack >= 3 を要求し、sinatra 3.2.0 が `rack-protection = 3.2.0` で固定しているため同時更新が必要。
+  - GHSA-pf75-2v58-7mxg
+  - GHSA-vvhm-j6m8-64cw
+
+  # ── テスト専用（本番イメージには入らない） ─────────────────────────────────────────────
+  # rubyzip 2.3.2（1 件: High 1）
+  #   対応: FIX-SELENIUM
+  #   理由: selenium-webdriver（テスト専用）が `rubyzip >= 1.2.2, < 3.0` を要求するため 3.4.0 に上げられない。selenium-webdriver 4.35 以上への更新とセットで解消する。
+  - CVE-2026-85396

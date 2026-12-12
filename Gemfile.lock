@@ -166,7 +166,12 @@ GEM
       tzinfo
     bootsnap (1.22.0)
       msgpack (~> 1.2)
+    brakeman (8.1.1)
+      racc
     builder (3.3.0)
+    bundler-audit (0.9.3)
+      bundler (>= 1.2.0)
+      thor (~> 1.0)
     byebug (13.0.0)
       reline (>= 0.6.0)
     camertron-eprun (1.1.1)
@@ -208,8 +213,10 @@ GEM
       bigdecimal
       rexml
     crass (1.0.6)
-    css_parser (1.21.1)
+    css_parser (3.6.0)
       addressable
+      base64
+      ssrf_filter (~> 1.5)
     csv (3.3.2)
     cucumber (9.2.1)
       builder (~> 3.2)
@@ -360,7 +367,7 @@ GEM
       railties (>= 4)
       sorbet-runtime
     json (2.19.3)
-    jwt (3.1.2)
+    jwt (3.4.0)
       base64
     kt-paperclip (7.2.2)
       activemodel (>= 4.2.0)
@@ -462,14 +469,13 @@ GEM
       rack (>= 1.2, < 4)
       snaky_hash (~> 2.0, >= 2.0.3)
       version_gem (~> 1.1, >= 1.1.9)
-    oj (3.16.15)
+    oj (3.17.8)
       bigdecimal (>= 3.0)
-      ostruct (>= 0.2)
-    omniauth (2.1.4)
-      hashie (>= 3.4.6)
+    omniauth (2.4.2)
+      hashie (>= 3.5.2)
       logger
-      rack (>= 2.2.3)
-      rack-protection
+      rack (>= 2.2.8)
+      rack-protection (>= 2.2.0)
     omniauth-facebook (9.0.0)
       omniauth-oauth2 (~> 1.2)
     omniauth-google-oauth2 (1.2.2)
@@ -538,7 +544,7 @@ GEM
     pstore (0.2.0)
     psych (3.3.4)
     public_suffix (7.0.2)
-    puma (5.6.9)
+    puma (8.2.0)
       nio4r (~> 2.0)
     pusher-client (0.6.2)
       json
@@ -731,6 +737,7 @@ GEM
       actionpack (>= 6.1)
       activesupport (>= 6.1)
       sprockets (>= 3.0.0)
+    ssrf_filter (1.6.0)
     statesman (12.1.0)
     stringex (2.8.6)
     stripe (5.55.0)
@@ -816,6 +823,8 @@ DEPENDENCIES
   benchmark
   biz (~> 1.8.2)
   bootsnap (~> 1.18)
+  brakeman (~> 8.1)
+  bundler-audit (~> 0.9)
   capybara (~> 3.40.0)
   cocoon (~> 1.2.15)
   coffee-rails (~> 5.0.0)
@@ -824,7 +833,7 @@ DEPENDENCIES
   compass-rails (~> 4.0.0)
   connection_pool (~> 2.2.5)
   countries (~> 7.1.1)
-  css_parser (~> 1.19)
+  css_parser (~> 3.6)
   csv (= 3.3.2)
   cucumber (= 9.2.1)
   cucumber-rails (~> 3.1.1)
@@ -866,11 +875,12 @@ DEPENDENCIES
   multi_test (= 1.1.0)
   mysql2 (~> 0.5.6)
   newrelic_rpm (~> 9.17.0)
-  oj (~> 3.16.10)
+  oj (~> 3.17.3)
   omniauth-facebook (~> 9.0.0)
   omniauth-google-oauth2 (~> 1.2.2)
   omniauth-linkedin-openid
   omniauth-rails_csrf_protection (~> 2.0.1)
+  ostruct
   passenger (~> 6.0.27)
   paypal-sdk-merchant (~> 1.117.2)
   paypal-sdk-permissions (~> 1.96.4)
@@ -882,7 +892,7 @@ DEPENDENCIES
   pstore
   psych (< 4)
   public_suffix
-  puma (~> 5.6.9)
+  puma (~> 8.2)
   rack-attack (~> 6.6.1)
   rails (= 8.1.2)
   rails-controller-testing (~> 1.0.5)

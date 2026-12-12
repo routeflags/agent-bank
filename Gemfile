@@ -79,7 +79,7 @@ gem 'countries', '~> 7.1.1'
 gem 'mail_view', '~> 2.0.4'
 gem 'statesman', '~> 12.1.0'
 gem 'premailer-rails', '~> 1.12'
-gem 'css_parser', '~> 1.19'
+gem 'css_parser', '~> 3.6'
 gem 'stringex', '~> 2.8.5'
 gem 'paypal-sdk-permissions', '~> 1.96.4'
 gem 'paypal-sdk-merchant', '~> 1.117.2'
@@ -103,7 +103,7 @@ gem 'sitemap_generator', '~> 6.2.1'
 
 gem 'i18n-js', '~> 3.9'
 
-gem 'oj', '~> 3.16.10'
+gem 'oj', '~> 3.17.3'
 
 # A store scoped to the request object for caching
 gem 'request_store', '~> 1.5.1'
@@ -128,6 +128,13 @@ group :development, :test do
   gem 'rubocop-rails', '~> 2.30.3', require: false
   gem 'factory_bot_rails'
   gem 'pry-byebug', '~> 3.10'
+
+  # 依存関係の脆弱性検査・静的解析（CI の security ジョブと手元での実行用）。
+  # 本番・staging イメージには載せない。
+  # 見送った検出は .bundler-audit.yml / config/brakeman.ignore に理由付きで記録する。
+  # 棚卸しの記録: documents/guides/dependency_security_audit.md
+  gem 'brakeman', '~> 8.1', require: false
+  gem 'bundler-audit', '~> 0.9', require: false
 end
 
 group :development do
@@ -165,7 +172,7 @@ group :test do
 
   gem 'fake_stripe', git: 'https://github.com/ithouse/fake_stripe.git', ref: '56fe73dc420d161ecf9842739af7d857031ca1b2'
   gem 'poltergeist', '~> 1.18.1'
-  gem 'puma', '~> 5.6.9'
+  gem 'puma', '~> 8.2'
   gem 'multi_test', '1.1.0'
 end
 
@@ -193,6 +200,9 @@ gem 'fast-polylines', '~> 2.2.2'
 gem 'rb-inotify', '~> 0.10', require: false
 gem 'psych', '< 4'
 gem 'sorted_set'
+# config/config_loader.rb が require する。Ruby 3.4 では default gem だが、
+# oj 3.17 で依存から外れたため明示する（Ruby 4.0 で default gem から外れる）。
+gem 'ostruct'
 
 # TOTP / OTP support for two-factor authentication
 gem 'rotp', '~> 6.3'
