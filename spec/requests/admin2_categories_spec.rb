@@ -102,6 +102,7 @@ describe "Admin2 listing categories", type: :request do
     expect(response).to redirect_to(%r{/ja/admin/listings/categories\z})
   end
 
+  # 並び順は params[:order] の index を sort_priority に書く（Issue #192 でバインド化）。
   it "reorders categories" do
     c1 = create_category("順序A")
     c2 = create_category("順序B")
@@ -110,6 +111,21 @@ describe "Admin2 listing categories", type: :request do
     post "http://#{@domain}/ja/admin/listings/categories/order",
          params: { order: [c2.id, c1.id] }
     expect(response.status).to eq(200)
+    expect(c2.reload.sort_priority).to eq(0)
+    expect(c1.reload.sort_priority).to eq(1)
+  end
+
+  # SQL に値を文字列連結しないので、整数でない値は整数化され、それ以外の断片は
+  # 無視される（テーブルも壊れない）。
+  it "ignores non-integer fragments in the order payload" do
+    c1 = create_category("無害A")
+    admin_sign_in
+
+    post "http://#{@domain}/ja/admin/listings/categories/order",
+         params: { order: ["#{c1.id}) ; DROP TABLE categories; --", "abc"] }
+    expect(response.status).to eq(200)
+    expect(@community.categories.reload.count).to be >= 1
+    expect(c1.reload.sort_priority).to eq(0)
   end
 
   it "changes category parent (change_category)" do

@@ -8,7 +8,7 @@
 .dashboard-card.user
   %h1= t('admin2.home.title', name: @current_user.given_name, marketplace_name: title_service_name)
   %p
-    = t('admin2.home.info_text', url: @presenter.domain_address).html_safe
+    = t_html('admin2.home.info_text', url: @presenter.domain_address)
 
 .dashboard-card.quicklinks
   %h2= t('admin2.home.quicklinks')

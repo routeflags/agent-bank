@@ -540,7 +540,8 @@ bundle exec rspec spec/requests/legacy_surfaces_spec.rb
 | Markdown リンクのスキーム制限（#161） | `MarkdownHelper` / `CustomLandingPage::MarkdownHelper` | コード（`filter_html` + `safe_links_only`） |
 | Ruby 3.4.13（#164） | `.ruby-version` / `.circleci/config.yml` | 両方 3.4.13 で一致 |
 | fail2ban（#182）・ログ保持 6 か月（#184） | `ansible/roles/security` | IaC に存在（本番適用は #181 の収束）。本 Issue の検証対象外 |
-| Brakeman / bundler-audit / Dependabot の CI ゲート（#160） | `.circleci/config.yml` の `security` ジョブ（`bundler-audit check` / `brakeman`）と `.bundler-audit.yml` / `config/brakeman.ignore` / `.github/dependabot.yml`（週次） | 本番イメージで `bundler-audit check` → **0 件**、`brakeman -q -z` → **0 warnings**（38 件は理由付き ignore）。CircleCI の `security` ジョブは未実行（次回 CI で確認） |
+| Brakeman / bundler-audit / Dependabot の CI ゲート（#160） | `.circleci/config.yml` の `security` ジョブ（`bundler-audit check` / `brakeman`）と `.bundler-audit.yml` / `config/brakeman.ignore` / `.github/dependabot.yml`（週次） | 本番イメージで `bundler-audit check` → **0 件**、`brakeman -q -z` → **0 warnings**（23 件は理由付き ignore）。CircleCI の `security` ジョブは未実行（次回 CI で確認） |
+| brakeman の ignore 削減（#192） | `config/brakeman.ignore`（38 件 → 23 件）、`config/locales` の HTML を含む翻訳、`app/helpers/translation_helper.rb`（`t_html`）、`app/controllers/admin2/listings/categories_controller.rb` | `brakeman -q -z` → **0 warnings**、一致しない ignore entry 0。コード修正で消せる 15 件（FIX-XSS 11 / FIX-SQL-BIND 2 / FIX-SQL-UPDATE 1 / FIX-SQL-ORDER 1）を解消（詳細は `dependency_security_audit.md` §7） |
 
 #### 本番の応答ヘッダ（`curl -sD -` の実測）
 

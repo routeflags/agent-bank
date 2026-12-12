@@ -52,16 +52,23 @@ bundle exec brakeman -q -z --no-pager
 
 ### 3.2 brakeman（8.1.1 / Rails 8.1.2）
 
-| 深刻度（confidence） | 件数 | 誤検知 | コード修正（別 Issue） |
+| 深刻度（confidence） | 件数（#166 時点） | 誤検知（ignore 継続） | コード修正（#157 / #192 で解消） |
 |---------------------|-----:|-------:|----------------------:|
 | High | 6 | 6 | 0 |
-| Medium | 7 | 6 | 1 |
+| Medium | 7 | 5 | 2 |
 | Weak | 25 | 12 | 13 |
-| **合計** | **38** | **24** | **14** |
+| **合計** | **38** | **23** | **15** |
 
 Issue #166 が前提にしていた「Weak 25 件」は再現した（現在も Weak 25 件）。ただし High 6 / Medium 7 も
 同時に検出されており、CI を緑にするには 38 件すべての扱いを決める必要があった。
 1 件ずつの仕分けは §7。
+
+2026-12-12 時点の再測定（`bundle exec brakeman -q -z --no-pager`）:
+
+- `Security Warnings: 0` / `Ignored Warnings: 23` / obsolete な ignore entry 0。
+- ignore に残っている 23 件はすべて実際の警告と一致している（誤検知のみ）。
+- #166 時点の 38 件のうち 15 件はコード修正で消えた。うち 6 件は #157 で先に修正済みで、
+  ignore が古いまま残っていた（警告とも一致しなくなっていた）。詳細は §7.1。
 
 ### 3.3 npm audit（今回はゲート化していない）
 
@@ -283,15 +290,12 @@ sinatra も fake_stripe（テスト専用）の依存。rack-protection だけ�
 | crass | CVE-2026-61848 | Unknown | Non-ASCII characters cause superlinear CPU consumption | >= 1.0.7 | FIX-PARSE-PATCH |
 | bcrypt | CVE-2026-33306 | Unknown | bcrypt-ruby has an Integer Overflow that Causes Zero Key-Strengthening Iterations at Cost=31 on JRuby | >= 3.1.22 | FIX-PATCH-OTHERS |
 
-## 7. brakeman の仕分け（38 件）
+## 7. brakeman の仕分け（38 件 → 現在 23 件）
 
-`config/brakeman.ignore` に理由付きで記録した全件。**コード修正は今回していない**（別 Issue 提案のみ）。
-
-- 誤検知 24 件: Brakeman の追跡が実際のデータフローと合っていないもの（`\A`/`\z` 済みの正規表現、
-  固定 SQL 断片の補間、`Dir.mktmpdir` の値、許可リストで担保済みの `constantize`、`page_entries_info`
-  が返す安全な HTML、`react_component` の JSON props、テストコードの `eval` など）。
-- コード修正で消せる 14 件: `t(...).html_safe` に補間値を入れる型（FIX-XSS / 11 件）、
-  `where` の文字列補間（FIX-SQL-BIND / 2 件）、`update_all` の SQL 組み立て（FIX-SQL-UPDATE / 1 件）。
+`config/brakeman.ignore` に残っている **23 件はすべて誤検知**。Brakeman の追跡が
+実際のデータフローと合っていないもの（`\A`/`\z` 済みの正規表現、固定 SQL 断片の補間、
+`Dir.mktmpdir` の値、許可リストで担保済みの `constantize`、`page_entries_info` が返す
+安全な HTML、`react_component` の JSON props、テストコードの `eval` など）。
 
 | 深刻度 | 種類 | 位置 | 分類 | 改修案 |
 |--------|------|------|------|--------|
@@ -303,36 +307,64 @@ sinatra も fake_stripe（テスト専用）の依存。rack-protection だけ�
 | High | Remote Code Execution | `app/services/admin/person_custom_fields_service.rb:86` | 誤検知 | FIX-CF |
 | Medium | SQL Injection | `app/models/listing.rb:164` | 誤検知 | — |
 | Medium | Command Injection | `app/models/listing_image.rb:246` | 誤検知 | FIX-SHELL |
-| Medium | SQL Injection | `app/models/transaction.rb:122` | 誤検知 | FIX-SQL-ORDER |
 | Medium | SQL Injection | `app/models/transaction.rb:142` | 誤検知 | — |
 | Medium | SQL Injection | `app/models/transaction.rb:149` | 誤検知 | — |
-| Medium | SQL Injection | `app/models/transaction.rb:359` | コード修正（別 Issue） | FIX-SQL-BIND |
 | Medium | Cross-Site Scripting | `app/views/invitations/new.haml:3` | 誤検知 | — |
-| Weak | SQL Injection | `app/controllers/admin2/listings/categories_controller.rb:92` | コード修正（別 Issue） | FIX-SQL-UPDATE |
 | Weak | Redirect | `app/controllers/communities_controller.rb:64` | 誤検知 | — |
-| Weak | SQL Injection | `app/services/transaction_service/store/transaction.rb:127` | コード修正（別 Issue） | FIX-SQL-BIND |
 | Weak | Cross-Site Scripting | `app/views/admin/community_listings/_table.haml:21` | 誤検知 | — |
-| Weak | Cross-Site Scripting | `app/views/admin2/dashboard/index.haml:11` | コード修正（別 Issue） | FIX-XSS |
-| Weak | Cross-Site Scripting | `app/views/admin2/general/domains/_header.haml:4` | コード修正（別 Issue） | FIX-XSS |
-| Weak | Cross-Site Scripting | `app/views/admin2/general/domains/_step_0.haml:12` | コード修正（別 Issue） | FIX-XSS |
-| Weak | Cross-Site Scripting | `app/views/admin2/general/domains/_step_7.haml:5` | コード修正（別 Issue） | FIX-XSS |
-| Weak | Cross-Site Scripting | `app/views/admin2/general/domains/_step_7.haml:11` | コード修正（別 Issue） | FIX-XSS |
-| Weak | Cross-Site Scripting | `app/views/admin2/general/domains/_step_7.haml:16` | コード修正（別 Issue） | FIX-XSS |
 | Weak | Cross-Site Scripting | `app/views/admin2/listings/manage_listings/index.haml:22` | 誤検知 | — |
 | Weak | Cross-Site Scripting | `app/views/admin2/transactions_reviews/conversations/index.haml:25` | 誤検知 | — |
-| Weak | Cross-Site Scripting | `app/views/admin2/transactions_reviews/conversations/show.haml:19` | コード修正（別 Issue） | FIX-XSS |
 | Weak | Cross-Site Scripting | `app/views/admin2/transactions_reviews/manage_reviews/index.haml:21` | 誤検知 | — |
 | Weak | Cross-Site Scripting | `app/views/admin2/transactions_reviews/manage_transactions/index.haml:25` | 誤検知 | — |
-| Weak | Cross-Site Scripting | `app/views/admin2/transactions_reviews/manage_transactions/show.haml:16` | コード修正（別 Issue） | FIX-XSS |
 | Weak | Cross-Site Scripting | `app/views/admin2/users/invitations/index.haml:28` | 誤検知 | — |
 | Weak | Cross-Site Scripting | `app/views/comments/create.js.erb:11` | 誤検知 | — |
-| Weak | Cross-Site Scripting | `app/views/community_mailer/_community_update_listing-v2.html.haml:10` | コード修正（別 Issue） | FIX-XSS |
-| Weak | Cross-Site Scripting | `app/views/community_memberships/_confirmation_form.haml:12` | コード修正（別 Issue） | FIX-XSS |
-| Weak | Cross-Site Scripting | `app/views/community_memberships/_confirmation_form.haml:23` | コード修正（別 Issue） | FIX-XSS |
 | Weak | Cross-Site Scripting | `app/views/listings/show.haml:346` | 誤検知 | — |
 | Weak | Cross-Site Scripting | `app/views/people/show.haml:103` | 誤検知 | — |
 | Weak | Dangerous Eval | `features/step_definitions/admin_transaction_steps.rb:4` | 誤検知 | — |
 | Weak | Dangerous Eval | `features/step_definitions/admin_transaction_steps.rb:28` | 誤検知 | — |
+
+`FIX-CF` / `FIX-SHELL` は「警告は消せないがコードを堅くできる」提案として残している（§8）。
+
+### 7.1 コード修正で消した 15 件（#157 / #192）
+
+ignore から削除済み。コードは直っており、警告も出ていない（`brakeman -q -z` が 0 warnings）。
+
+| 深刻度 | 種類 | 位置 | 改修案 | どう直したか |
+|--------|------|------|--------|--------------|
+| Medium | SQL Injection | `app/models/transaction.rb:122` | FIX-SQL-ORDER | `with_payment_conversation_latest` の中で並び順を確定させ、`desc` 以外は ASC に落とす（#157） |
+| Medium | SQL Injection | `app/models/transaction.rb:359` | FIX-SQL-BIND | `where(person_id: person_id)` のバインドに変更（#157） |
+| Weak | SQL Injection | `app/controllers/admin2/listings/categories_controller.rb:92` | FIX-SQL-UPDATE | 整数化した値を `where(id: id).update_all(sort_priority: ...)` のバインドで書く（#192。SQL 文字列を組み立てない） |
+| Weak | SQL Injection | `app/services/transaction_service/store/transaction.rb:127` | FIX-SQL-BIND | `where.not(person_id: person_id)` のバインドに変更（#157） |
+| Weak | Cross-Site Scripting | `app/views/admin2/dashboard/index.haml:11` | FIX-XSS | `t_html`（補間値をエスケープして `html_safe` を返すヘルパー）に統一（#192） |
+| Weak | Cross-Site Scripting | `app/views/admin2/general/domains/_header.haml:4` | FIX-XSS | 同上（`t_html` / #192） |
+| Weak | Cross-Site Scripting | `app/views/admin2/general/domains/_step_0.haml:12` | FIX-XSS | 同上（`t_html` / #192） |
+| Weak | Cross-Site Scripting | `app/views/admin2/general/domains/_step_7.haml:5` | FIX-XSS | 同上（`t_html` / #192） |
+| Weak | Cross-Site Scripting | `app/views/admin2/general/domains/_step_7.haml:11` | FIX-XSS | 同上（`t_html` / #192） |
+| Weak | Cross-Site Scripting | `app/views/admin2/general/domains/_step_7.haml:16` | FIX-XSS | 同上（`t_html` / #192） |
+| Weak | Cross-Site Scripting | `app/views/admin2/transactions_reviews/conversations/show.haml:19` | FIX-XSS | 同上（`t_html` / #192） |
+| Weak | Cross-Site Scripting | `app/views/admin2/transactions_reviews/manage_transactions/show.haml:16` | FIX-XSS | 同上（`t_html` / #192） |
+| Weak | Cross-Site Scripting | `app/views/community_mailer/_community_update_listing-v2.html.haml:10` | FIX-XSS | #157 で `h()` によりエスケープ済み。ignore だけが古く残っていたので削除し、#192 で `t_html` に統一 |
+| Weak | Cross-Site Scripting | `app/views/community_memberships/_confirmation_form.haml:12` | FIX-XSS | #157 で `content_tag(:b, ...)` によりエスケープ済み。ignore だけが古く残っていたので削除し、#192 で `t_html` に統一 |
+| Weak | Cross-Site Scripting | `app/views/community_memberships/_confirmation_form.haml:23` | FIX-XSS | #157 で `h()` によりエスケープ済み。ignore だけが古く残っていたので削除し、#192 で `t_html` に統一 |
+
+- 15 件のうち 6 件（FIX-SQL-ORDER 1 / FIX-SQL-BIND 2 / FIX-XSS 3）は #157 で
+  すでに修正済みだった。ignore のエントリだけが古く、警告とも一致しない状態（obsolete）で
+  残っていたので、#192 で実測して削除した。
+- 残り 9 件（FIX-XSS 8 / FIX-SQL-UPDATE 1）を #192 で修正した。
+  XSS は「翻訳に埋め込む値はエスケープ済みの値を返すヘルパーを 1 つ作って全部そこを通す」形に
+  寄せた（`TranslationHelper#t_html`）。個別に `h()` を足す対症療法はしない。
+
+### 7.2 #192 で足した回帰 spec
+
+| spec | 何を固定するか | 修正前の挙動 |
+|------|----------------|--------------|
+| `spec/helpers/translation_helper_spec.rb` | `t_html` が補間値をエスケープし、`html_safe` な値（`link_to`）はそのまま通し、`count:` は I18n にそのまま渡す | `t_html` が無い（`NoMethodError`） |
+| `spec/views/admin2/general/domains/header_spec.rb` | コミュニティドメインの HTML をエスケープして出す | `<script>` がそのまま出力される |
+| `spec/views/admin2/transactions_reviews/conversations/show_spec.rb` | 参加者の表示名の HTML をエスケープして出す | `<img src=x onerror=alert(1)>` がそのまま出力される |
+| `spec/mailers/community_mailer_spec.rb`（`view helpers`） | メール本文のビューから `t_html` が使える（`helper :translation`） | `undefined method 't_html'` |
+| `spec/requests/admin2_categories_spec.rb`（並び替え 2 例） | 並び順が `sort_priority` に書かれ、整数でない値は整数化されて断片は無視される | 挙動は同じ（SQL 組み立ての変更で壊れないことを固定） |
+| `spec/views/community_memberships/confirmation_form_spec.rb` | 確認待ちメールの HTML をエスケープ（#157 で追加、`t_html` 経由でも維持） | — |
+
 
 ## 8. 別 Issue に分ける提案
 
@@ -355,6 +387,10 @@ sinatra も fake_stripe（テスト専用）の依存。rack-protection だけ�
 | FIX-CF | `params[:field_type].constantize` を許可リストの Hash 参照にする（3 件） | `admin2/listings/listing_fields_controller.rb`、`app/services/admin/person_custom_fields_service.rb` | 警告が消え、カスタムフィールドの作成/編集 spec が緑 |
 | FIX-SHELL | メール用画像合成のシェル呼び出しを `system(..., chdir:)` にする | `app/models/listing_image.rb` | 警告が消え、画像合成の spec が緑 |
 | FIX-SQL-ORDER | 並び順の `Arel.sql` 補間をやめる | `app/models/transaction.rb` | 警告が消え、管理画面の並び替え spec が緑 |
+
+**2026-12-12 の状況**: FIX-XSS / FIX-SQL-BIND / FIX-SQL-UPDATE / FIX-SQL-ORDER は #157 と
+#192 で完了（§7.1。`brakeman -q -z` が 0 warnings）。残っているのは、コードを堅くする
+提案だが警告自体は消せない FIX-CF / FIX-SHELL（§7 の誤検知）と、依存更新の FIX-* （§4 / §5）。
 
 ## 9. 運用
 

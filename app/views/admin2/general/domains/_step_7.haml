@@ -2,18 +2,18 @@
   %section.content-card-section
     %h2= t('admin2.domain.sharetribe_domain')
     %p.ingress
-      = t('admin2.domain.domain_used_info', url: @presenter.ident_address, url_redirect: @presenter.domain).html_safe
+      = t_html('admin2.domain.domain_used_info', url: @presenter.ident_address, url_redirect: @presenter.domain)
       %br
       = t('admin2.domain.change_sharetribe_domain')
   %section.content-card-section
     %h2= t('admin2.domain.custom_domain')
     %p.ingress
-      %strong= t('admin2.domain.your_marketplace_domain', url: @presenter.domain_address).html_safe
+      %strong= t_html('admin2.domain.your_marketplace_domain', url: @presenter.domain_address)
     .form-group
       = label_tag :marketplaceName, t('admin2.domain.custom_domain')
       .statusbar.positive
         %span
-          %strong= t('admin2.domain.configured_successfully', domain: @presenter.domain).html_safe
+          %strong= t_html('admin2.domain.configured_successfully', domain: @presenter.domain)
       %input#marketplaceName.form-control{disabled: true, placeholder: 'www.example.com', type: 'text', value: @presenter.domain}
       %small#customDomain-help.form-text= t('admin2.domain.would_you_like_to_change_domain').html_safe
   %section.content-card-terminal
