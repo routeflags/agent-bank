@@ -607,4 +607,135 @@ describe ListingsController, type: :controller do
       end
     end
   end
+
+  # Issue #189: 決済あり / なしは出品ごとに選び、保存し直しで process が戻らない。
+  # shape（order_type）は process=none のままでも、listing は preauthorize を
+  # 保てることを固定する。
+  describe "payment process" do
+    let(:community) { FactoryBot.create(:community, settings: { "locales" => ["en"] }) }
+    # process は出品より先に作る（community.transaction_processes の読み込み順に依存しない）
+    let!(:none_process) do
+      FactoryBot.create(
+        :transaction_process,
+        community_id: community.id,
+        process: :none,
+        author_is_seller: true
+      )
+    end
+    let!(:preauthorize_process) do
+      FactoryBot.create(
+        :transaction_process,
+        community_id: community.id,
+        process: :preauthorize,
+        author_is_seller: true
+      )
+    end
+    let(:sell_shape) { create_shape(community.id, "Sell", none_process) }
+    let(:person) { FactoryBot.create(:person, member_of: community) }
+    let!(:listing) do
+      FactoryBot.create(:listing,
+                        community_id: community.id,
+                        author: person,
+                        transaction_process_id: none_process.id,
+                        listing_shape_id: sell_shape[:id],
+                        shape_name_tr_key: sell_shape[:name_tr_key],
+                        action_button_tr_key: sell_shape[:action_button_tr_key],
+                        title: "bike",
+                        description: "A very nice bike",
+                        price: Money.new(4567, "USD"))
+    end
+
+    before do
+      # 決済が設定されている marketplace（Stripe + preauthorize）
+      FactoryBot.create(:payment_settings,
+                        community_id: community.id,
+                        payment_gateway: "stripe",
+                        payment_process: "preauthorize",
+                        active: true,
+                        api_verified: true,
+                        commission_from_seller: 10)
+      @request.host = "#{community.ident}.lvh.me"
+      @request.env[:current_marketplace] = community
+      sign_in_for_spec(person)
+    end
+
+    def update_listing(extra = {})
+      patch :update, params: {
+              id: listing.id,
+              listing: {
+                title: "not a bike",
+                listing_shape_id: listing.listing_shape_id,
+                price: Money.new(4567, "USD"),
+                unit: "{\"unit_type\":\"unit\",\"kind\":\"quantity\",\"quantity_selector\":\"number\"}"
+              }.merge(extra)
+            }
+    end
+
+    it "選択を送らない保存では現在の process を維持する" do
+      listing.update_columns(transaction_process_id: preauthorize_process.id)
+
+      update_listing
+
+      expect(listing.reload.transaction_process_id).to eq(preauthorize_process.id)
+    end
+
+    it "決済ありを選ぶと preauthorize になる" do
+      update_listing(online_payments: "1")
+
+      expect(listing.reload.transaction_process_id).to eq(preauthorize_process.id)
+    end
+
+    it "新規出品フォームに決済あり/なしの選択肢を出す" do
+      category = FactoryBot.create(:category, community: community, sort_priority: 0)
+      get :new_form_content, params: { listing_shape: sell_shape[:id], category: category.id }, xhr: true
+
+      expect(response).to be_successful
+      doc = Nokogiri::HTML(response.body)
+      expect(doc.at_css('input#listing_online_payments_true')).to be_present
+      # 決済設定が有効なら「決済あり」が既定
+      expect(doc.at_css('input#listing_online_payments_true')[:checked]).to eq('checked')
+    end
+
+    it "決済ありを選ぶと決済ありの出品を作れる" do
+      category = FactoryBot.create(:category, community: community, sort_priority: 0)
+      post :create, params: {
+        "listing" => {
+          "title" => "AI persona",
+          "price" => "1000",
+          "description" => "",
+          "category_id" => category.id.to_s,
+          "listing_shape_id" => sell_shape[:id],
+          "unit" => { unit_type: "unit", kind: "quantity" }.to_json,
+          "online_payments" => "1"
+        }
+      }
+      listing = assigns(:listing)
+      expect(listing.persisted?).to eq true
+      expect(listing.transaction_process_id).to eq(preauthorize_process.id)
+    end
+
+    it "既存の決済あり出品は編集フォームでも preauthorize のまま表示する" do
+      category = FactoryBot.create(:category, community: community, sort_priority: 0)
+      listing.update_columns(
+        transaction_process_id: preauthorize_process.id,
+        listing_shape_id: sell_shape[:id],
+        category_id: category.id
+      )
+
+      get :edit_form_content, params: { id: listing.id, listing_shape: sell_shape[:id], category: category.id }, xhr: true
+
+      expect(response).to be_successful
+      doc = Nokogiri::HTML(response.body)
+      expect(doc.at_css('input#listing_online_payments_true')[:checked]).to eq('checked')
+      expect(doc.at_css('input#listing_online_payments_false')[:checked]).to be_nil
+    end
+
+    it "決済なしを選ぶと none になる" do
+      listing.update_columns(transaction_process_id: preauthorize_process.id)
+
+      update_listing(online_payments: "0")
+
+      expect(listing.reload.transaction_process_id).to eq(none_process.id)
+    end
+  end
 end

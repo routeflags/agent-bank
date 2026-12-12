@@ -24,7 +24,7 @@
           %option{value: unit_option[:value], selected: unit_option[:selected], data: { kind: unit_option[:kind] }}
             = unit_option[:display]
 
-    %small
+    %small.js-payment-fee-note
       - payment_fee_info_link = capture do
         %a.listing-payment-fee-info-link#payment_fee_info_link{href: '#'}
           = t(".payment_fee_info_link_text")

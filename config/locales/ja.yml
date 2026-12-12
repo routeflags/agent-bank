@@ -1314,6 +1314,11 @@ ja:
         label: 公開ステータス
         open: 公開する
         closed: 非公開にする
+      payment_process:
+        label: 決済方法
+        online_payments: オンライン決済あり（クレジットカード）
+        no_online_payments: 決済なし（問い合わせのみ）
+        hint: オンライン決済を有効にすると、購入者はカードで支払えます。決済の受け取り設定が完了している必要があります。
       price:
         price: 価格（円 / 100万トークン、半角数字でご入力ください）
         per: につき

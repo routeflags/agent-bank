@@ -69,8 +69,11 @@ module ListingFormViewUtils
     unit_string.present? ? HashUtils.symbolize_keys(JSON.parse(unit_string)) : {}
   end
 
-  def build_listing_params(shape, listing_uuid, params, current_community, default_run_mode: "run_online")
-    with_currency = params.to_unsafe_hash[:listing].merge({currency: current_community.currency})
+  def build_listing_params(shape, listing_uuid, params, current_community, default_run_mode: "run_online", current_transaction_process_id: nil)
+    form_params = params.to_unsafe_hash[:listing]
+    # 決済あり / なしの選択は listing の属性ではないので、保存パラメータから外す
+    # （Issue #189）。
+    with_currency = form_params.except(:online_payments).merge({currency: current_community.currency})
     valid_until_enabled = !current_community.hide_expiration_date
     listing_params = filter(with_currency, shape, valid_until_enabled)
     listing_unit   = parse_listing_unit_param(params)
@@ -91,7 +94,9 @@ module ListingFormViewUtils
         uuid_object: listing_uuid,
         community_id: current_community.id,
         listing_shape_id: shape[:id],
-        transaction_process_id: shape[:transaction_process_id],
+        transaction_process_id: select_transaction_process_id(
+          shape, current_community, form_params[:online_payments], current_transaction_process_id
+        ),
         shape_name_tr_key: shape[:name_tr_key],
         action_button_tr_key: shape[:action_button_tr_key],
         availability: shape[:availability]
@@ -104,6 +109,15 @@ module ListingFormViewUtils
     )
 
     Result::Success.new(listing_params)
+  end
+
+  # 出品の transaction_process_id を決める。フォームの選択を最優先し、選択が
+  # 無ければ保存済みの process（編集）→ shape の process（新規）の順に使う。
+  def select_transaction_process_id(shape, current_community, online_payments, current_process_id)
+    ListingProcessSelector.new(
+      community: current_community,
+      default_process_id: shape[:transaction_process_id]
+    ).resolve(online_payments: online_payments, current_process_id: current_process_id)
   end
 
   def select_unit(listing_unit, shape)
