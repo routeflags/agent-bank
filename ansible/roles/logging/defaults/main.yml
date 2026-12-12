@@ -1,0 +1,53 @@
+---
+# ログの保持上限（Issue #184）。
+#
+# 実態（2026-12-12 の実測）:
+#   journald: MaxRetentionSec 未設定（期間の上限が無い）。SystemMaxUse は既定で
+#             /var の 10%（≒9.9GB）。最古のエントリは 46 日前で、全体
+#             310.8MB を約 6.7MB/日 で増えている。設定ファイルにも記述が無い。
+#   rsyslog:  /etc/logrotate.d/rsyslog が weekly / rotate 4（≒4 週間）。
+#             syslog だけで 10MB/日。
+#   ディスク: 99GB 中 30GB 使用（余力 65GB）。
+#
+# 方針（オーナー決定）: 保持期間は最低 6 か月（180 日）で統一する。
+# 見積り: 6.7MB/日 × 180 日 ≒ 1.2GB。SystemMaxUse 2G はその 1.7 倍で、
+# 増加が速くなっても 180 日に届く前にディスクを埋めない。
+#
+# 期間の正本は inventory/group_vars/all/vars.yml（log_retention_days）。
+# ここでは日数を journald（180d）と logrotate（週次 × 26）の単位に直す。
+# default() を付けているのは、このロール単体（site.yml 以外）でも
+# 流せるようにするため。
+
+# 最低保持日数。これより短くする設定は tasks/main.yml の assert で止める。
+logging_retention_days: "{{ log_retention_days | default(180) }}"
+# logrotate の世代数。週次なので週数に直す（180 / 7 = 25.7 → 26 週 ≒ 182 日）。
+logging_rotate_count: "{{ log_logrotate_rotate | default(26) }}"
+
+# --- journald ---
+# パッケージ同梱の /etc/systemd/journald.conf は触らない（更新で上書きされ
+# うる）。後から読まれる drop-in にだけ書く。
+logging_journald_dropin_dir: /etc/systemd/journald.conf.d
+logging_journald_dropin_name: 99-lamprey.conf
+logging_journald_service: systemd-journald
+
+# 期間の上限。これを過ぎたエントリは journald の定期処理で消える。
+logging_journald_max_retention: "{{ logging_retention_days }}d"
+# 容量の上限。期間より先に当たったほうが効く。
+logging_journald_system_max_use: 2G
+# 1 ファイルの上限と本数。100M × 100 本 = 10G まで使う意味は無い
+# （SystemMaxUse が先に効く）。巨大な 1 ファイルを作らせないための値。
+logging_journald_system_max_file_size: 100M
+logging_journald_system_max_files: 100
+
+# --- rsyslog ---
+# rsyslog 本体の設定（/etc/rsyslog.d/）は触らない。logrotate の世代数だけを
+# 6 か月に揃える（ForwardToSyslog=yes の二重記録は現状維持）。
+logging_rsyslog_logrotate_path: /etc/logrotate.d/rsyslog
+
+# --- 反映後の確認（fail2ban が journald を読み続けているか） ---
+# fail2ban は backend = systemd で journald を読む（README 10 章）。
+# journald の再起動で jail が止まらないことを、稼働中の状態を見て確かめる。
+# 入っていないホスト（security を流していない）では何もしない。
+logging_fail2ban_client: /usr/bin/fail2ban-client
+logging_fail2ban_service: "{{ fail2ban_service | default('fail2ban') }}"
+logging_fail2ban_jail: sshd

@@ -1,7 +1,8 @@
 # {{ ansible_managed }}
 #
 # バックアップのログ（cron が追記する）を週次で {{ backup_logrotate_rotate }} 世代保持・圧縮する。
-# 実態: weekly / rotate 8 / compress / copytruncate。
+# 適用前の実態は weekly / rotate 8（≒8 週間）。Issue #184 で「ログは最低
+# 6 か月」に揃え、26 週（≒182 日）にした（README 11 章）。
 #
 # copytruncate にしている理由: 書き手（cron）は毎回同じパスへ `>>` で追記する。
 # create 方式（inode を差し替える）だと、cron が古い inode を掴んだまま

@@ -12,11 +12,11 @@ ansible で再現できる状態にする。**
 - 実態に合わせて ansible を書く（縮小・理想化をしない）。
 - 実態が望ましくない箇所は、**隠さず ansible に明示したうえで**
   「望ましくない理由」と「将来こう直す」をコードのコメントに残す。
-- 実態と違うまま残した点・未対応事項は 16 章に一覧にする（勝手に導入しない）。
+- 実態と違うまま残した点・未対応事項は 17 章に一覧にする（勝手に導入しない）。
 
 | playbook | 責務 | 触るもの |
 |---|---|---|
-| `playbooks/site.yml` | OS 実態の再現 + 秘密ファイルの収束 + マルウェア対策 | apt、chrony、タイムゾーン、swap、unattended-upgrades、docker-ce、UFW、SSH、fail2ban、バックアップ cron、`~/.env` と `~/.sudo_pass`、ClamAV / rkhunter |
+| `playbooks/site.yml` | OS 実態の再現 + 秘密ファイルの収束 + マルウェア対策 + ログの保持上限 | apt、chrony、タイムゾーン、swap、unattended-upgrades、docker-ce、UFW、SSH、fail2ban、バックアップ cron、journald と rsyslog の保持上限、`~/.env` と `~/.sudo_pass`、ClamAV / rkhunter |
 | `playbooks/app.yml` | アプリの反映 | rsync 転送、`.env`、Caddyfile、`compose build/up`、`REVISION`、ヘルス、スモーク |
 | `playbooks/rotate_sudo.yml` | sudo パスワードのローテーション（**明示実行のみ**） | `ubuntu` の OS パスワード、`~/.sudo_pass` |
 
@@ -28,6 +28,7 @@ ansible で再現できる状態にする。**
 | `roles/docker` | docker-ce 系を公式リポジトリ（keyring + deb822）から導入 | `site.yml`（タグ `docker`） |
 | `roles/security` | UFW（22/80/443）と SSH の明示化（drop-in + `SSHD_OPTS`）と fail2ban（#182） | `site.yml`（タグ `security` / `fail2ban`） |
 | `roles/backup` | `/etc/cron.d/agent-bank-backup` と logrotate | `site.yml`（タグ `backup`） |
+| `roles/logging` | journald の保持上限（180 日 / 2G）と rsyslog の logrotate（26 週）（#184） | `site.yml`（タグ `logging`） |
 | `roles/secrets` | `~/.env` の権限、`~/.sudo_pass` の作成、`ROOT_PASSWORD` 行の削除、ローテーション | `site.yml`（タグ `secrets`）、`rotate_sudo.yml` |
 | `roles/malware` | ClamAV（週次）と rkhunter（日次）、systemd timer、logrotate | `site.yml`（タグ `malware`） |
 
@@ -90,6 +91,7 @@ ansible-playbook playbooks/site.yml --tags docker   --check --diff
 ansible-playbook playbooks/site.yml --tags security --check --diff
 ansible-playbook playbooks/site.yml --tags fail2ban --check --diff
 ansible-playbook playbooks/site.yml --tags backup   --check --diff
+ansible-playbook playbooks/site.yml --tags logging  --check --diff
 ansible-playbook playbooks/site.yml --tags secrets  --check --diff
 ansible-playbook playbooks/site.yml --tags malware  --check --diff
 
@@ -116,7 +118,7 @@ ANSIBLE_CONFIG=ansible/ansible.cfg ansible-playbook -i ansible/inventory \
 |---|---|---|
 | `app_domain` | `rakuichi-rakumon.jp` | Caddy のサイトアドレス。空にすると HTTP 運用に戻る |
 | `force_ssl` | `true` | Rails の `force_ssl` + Cookie `secure`。**`app_domain` 必須**（誤設定は playbook が拒否） |
-| `admin_allowed_ips` | `""` | 管理画面の IP 許可リスト（#120）。**未対応事項**（16 章） |
+| `admin_allowed_ips` | `""` | 管理画面の IP 許可リスト（#120）。**未対応事項**（17 章） |
 | `app_build` | `true` | `docker compose build web worker` をやるか |
 | `smoke_enabled` | `true` | `script/smoke_check.rb` を回すか |
 | `os_upgrade` | `true` | apt の安全な更新をやるか（実態は未適用 24 件・reboot-required） |
@@ -124,6 +126,7 @@ ANSIBLE_CONFIG=ansible/ansible.cfg ansible-playbook -i ansible/inventory \
 | `os_unattended_upgrades_enable` | `true` | unattended-upgrades を有効にするか |
 | `ufw_enable` | `true` | UFW を触るか |
 | `fail2ban_ignoreip` | `[]` | BAN しない IP（リスト）。既定は空（10 章） |
+| `log_retention_days` | `180` | ログを残す最低日数（#184）。週次の logrotate は自動で切り上げ（11 章） |
 | `sudo_secrets_manage` | `true` | `~/.env` / `~/.sudo_pass` の収束をやるか |
 | `sudo_pass_overwrite` | `false` | vault と `~/.sudo_pass` が食い違うとき上書きするか（既定は「せずに止まる」。`roles/secrets/defaults`） |
 | `malware_enabled` | `true` | ClamAV / rkhunter を適用するか |
@@ -498,6 +501,7 @@ flowchart TD
     A --> E["backup: cron.d + logrotate"]
     A --> F["secrets: ~/.env / ~/.sudo_pass"]
     A --> G["malware: ClamAV / rkhunter"]
+    A --> H["logging: journald 180 日 / 2G + rsyslog の logrotate 26 週"]
 ```
 
 ### 実測 → どこで再現しているか
@@ -514,7 +518,8 @@ flowchart TD
 | UFW 22/80/443 のみ許可・incoming deny | `roles/security`（`firewall.yml`） | **既存ルールは消さない**（既存挙動を維持） |
 | SSH は Ubuntu 既定 + `/etc/default/ssh` の `SSHD_OPTS` 1 行でパスワード認証を無効化 | `roles/security`（`ssh.yml`） | 9 章 |
 | `/etc/cron.d/agent-bank-backup`（毎日 18:00 / KEEP=14） | `roles/backup` | 8 章 |
-| `/etc/logrotate.d/agent-bank-backup`（weekly / 8 / compress / copytruncate） | `roles/backup` | 8 章 |
+| `/etc/logrotate.d/agent-bank-backup`（weekly / 26 / compress / copytruncate） | `roles/backup` | 8 章。#184 で 8 → 26 週（11 章） |
+| journald は期間上限なし・`SystemMaxUse` は既定（≒9.9GB） | `roles/logging` | 実態をそのまま再現せず、#184 で 180 日 / 2G に絞る（11 章） |
 | web は `127.0.0.1:3000`、mysql / redis 非公開、公開は Caddy の 80/443 | `compose.production.yaml`（変更しない） | 既存のまま |
 | `/etc/docker/daemon.json` は無い（既定） | 何もしない | `roles/docker` は stat して「実態は無い」と表示するだけ |
 
@@ -549,6 +554,8 @@ flowchart TD
 | `/etc/default/ssh` の `SSHD_OPTS` | `lineinfile`（実態と同じ行なら無変化） |
 | `SSHD_OPTS` の重複検査 | `grep -c` + `changed_when: false` |
 | バックアップの cron / logrotate | `template` |
+| journald の drop-in | `template`（内容一致なら書かない → handler も通知されない） |
+| rsyslog の rotate 行 | `replace`（置換結果が元と同じなら changed にしない） |
 | logrotate の構文検証 | `when: ... is changed` + `changed_when: false` |
 
 `command` を使うタスクは `--check` では実行されない（Ansible の仕様）。
@@ -567,16 +574,21 @@ flowchart TD
 
 ## 8. バックアップの cron と logrotate（タグ `backup`）
 
-| ファイル | 内容（実態） |
+| ファイル | 内容 |
 |---|---|
 | `/etc/cron.d/agent-bank-backup` | `0 18 * * * root cd /opt/agent-bank && KEEP=14 bash script/db_backup.sh >> /var/log/agent-bank/db-backup.log 2>&1` |
-| `/etc/logrotate.d/agent-bank-backup` | `/var/log/agent-bank/db-backup.log { weekly / rotate 8 / compress / copytruncate }` |
+| `/etc/logrotate.d/agent-bank-backup` | `/var/log/agent-bank/db-backup.log { weekly / rotate 26 / compress / copytruncate }` |
 
 - 時刻は**サーバーのローカル時刻**（`common` が Asia/Tokyo を入れる）。
 - ダンプ本体（`/var/backups/agent-bank/db`、世代は `KEEP`）は
   `script/db_backup.sh` の担当で、このロールは触らない。
 - `copytruncate` にしているのは、cron が毎回同じパスへ `>>` で追記するため
   （`create` 方式だと古い inode を掴んだままになる）。
+- `rotate` は実態の `8`（≒8 週間）から **`26`（≒182 日）** に変えた。
+  「ログは最低 6 か月」に揃えるため（Issue #184 / 11 章）。値の正本は
+  `inventory/group_vars/all/vars.yml` の `log_logrotate_rotate`。
+- ダンプ本体（`/var/backups/agent-bank/db`）の世代は `KEEP=14` のままで、
+  このロールも Issue #184 も変えない（11 章）。
 - `missingok` / `notifempty` は実測の内容には無いが、初回実行前
   （ファイルが無い日）に logrotate がエラーを出さないよう足してある。
 
@@ -851,7 +863,148 @@ sudo ufw status | grep -i reject          # 残っていないこと
 
 ---
 
-## 11. アプリ反映（`app.yml`）
+## 11. ログの保持上限（Issue #184 / タグ `logging`）
+
+journald と rsyslog のログを **最低 6 か月（180 日）** 残す。適用前の実態は
+「journald に期間の上限が無く、rsyslog は 4 週間で消える」だった。
+
+### 実測（2026-12-12）
+
+| 対象 | 適用前の実態 | 実測値 |
+|---|---|---|
+| journald | `MaxRetentionSec` 未設定（期間の上限なし）、`SystemMaxUse` は既定（/var の 10% ≒ 9.9GB）、設定ファイルに記述なし | 最古 2026-10-27（46 日）/ 310.8MB / 約 6.7MB/日 |
+| rsyslog（`/etc/logrotate.d/rsyslog`） | `weekly` / `rotate 4`（≒4 週間）。1 スタンザに syslog / mail / kern / auth / user / cron の 6 つ | syslog 10MB/日 |
+| `/etc/logrotate.d/agent-bank-backup` | `weekly` / `rotate 8`（≒8 週間） | — |
+| `/var/log` 全体 | — | 462MB（うち journal 310MB） |
+| ディスク | — | 99GB 中 30GB 使用（余力 65GB） |
+
+`ForwardToSyslog=yes`（journald と rsyslog への二重記録）は**現状維持**する。
+fail2ban が journald を正本に読んでいるため（10 章）。
+
+### 設定値と根拠
+
+`roles/logging/templates/99-lamprey.conf.j2` →
+`/etc/systemd/journald.conf.d/99-lamprey.conf`（パッケージ同梱の
+`/etc/systemd/journald.conf` は触らない）。
+
+| 設定 | 値 | 根拠 |
+|---|---|---|
+| `MaxRetentionSec` | `180d` | 6 か月。未設定だと期間では消えず、容量上限に当たるまで残る |
+| `SystemMaxUse` | `2G` | 6.7MB/日 × 180 日 ≒ **1.2GB**。2G はその 1.7 倍。増加が速くなっても 180 日に届く前にディスクを埋めない（余力 65GB） |
+| `SystemMaxFileSize` | `100M` | 1 ファイルを巨大にしない（書き込みが続いても 1 本 100M で切り替わる） |
+| `SystemMaxFiles` | `100` | 同上（100M × 100 本 = 10G を使う意味はない。`SystemMaxUse` が先に効く） |
+| `ForwardToSyslog` | 触らない | 二重記録の維持。`yes` は systemd パッケージの drop-in（`/usr/lib/systemd/journald.conf.d/syslog.conf`）が設定している |
+
+`/etc/logrotate.d/rsyslog` は **`rotate` 行だけ**を 26 に置換する
+（`weekly` / `compress` / `postrotate` などは現行のまま）。
+
+| ファイル | 変更 | 根拠 |
+|---|---|---|
+| `/etc/logrotate.d/rsyslog` | `rotate 4` → `26` | 週次 × 26 週 ≒ 182 日 |
+| `/etc/logrotate.d/agent-bank-backup` | `rotate 8` → `26` | 同上（`roles/backup` の template が正本。8 章） |
+
+`lineinfile` ではなく `replace` を使っている理由: `lineinfile` が置換するのは
+「最後にマッチした 1 行」だけ。このファイルは今 1 スタンザ（6 ログ）だが、
+ディストリビューションがスタンザを分けた日に 2 つ目以降を取りこぼす
+（`rotate` の記述が無いスタンザは logrotate が 0 世代として扱う = 静かに壊れる）。
+`replace` は全件を置換し、結果が元と同じなら `changed` にしない。
+
+日数の正本は `inventory/group_vars/all/vars.yml` の `log_retention_days: 180`。
+週数（`log_logrotate_rotate`）は 180 / 7 の切り上げで作り、`roles/logging` の
+`assert` が「180 日を下回らないこと」を毎回確かめる。
+
+### バックアップ本体の世代は変えない
+
+`script/db_backup.sh` の `KEEP=14`（`/var/backups/agent-bank/db` のダンプ）は
+**触らない**。ログの保持期間とは別物で、ディスクを食うのはダンプ本体のほうが
+大きい。
+
+### 適用後の確認（サーバー上）
+
+```bash
+# 1) journald の実効値（drop-in が読まれているか）
+sudo systemd-analyze cat-config systemd/journald.conf | grep -vE '^#|^$'
+# => MaxRetentionSec=180d / SystemMaxUse=2G / SystemMaxFileSize=100M
+#    SystemMaxFiles=100 / ForwardToSyslog=yes（パッケージの drop-in）
+
+# 2) 使用量（適用直後は減らない。上限に当たるまで効かない）
+journalctl --disk-usage
+du -sh /var/log
+
+# 3) logrotate の解釈（rotate が 26 になっているか）
+sudo logrotate --debug /etc/logrotate.d/rsyslog 2>&1 | grep -i rotations
+sudo logrotate --debug /etc/logrotate.d/agent-bank-backup
+
+# 4) fail2ban の jail が動いているか
+sudo fail2ban-client status sshd
+```
+
+**「journald を読み続けているか」は jail が動いているだけでは分からない**
+（follow が切れても `status` は成功する）。確かめるなら、外から 1 回だけ
+失敗ログインを起こして `Total failed` が増えるのを見る。
+
+```bash
+# 外のマシンから（BAN されないよう 1〜2 回だけ。maxretry=5 / findtime=10m）
+ssh -o PreferredAuthentications=password -o PubkeyAuthentication=no \
+  baduser@rakuichi-rakumon.jp true
+
+# サーバー上で
+sudo fail2ban-client status sshd | grep 'Total failed'
+```
+
+> 5 回失敗すると本物の BAN になる（`ufw` の REJECT が入る）。試すなら
+> `fail2ban_ignoreip` に自分の IP を入れてから。
+
+ansible は同じ確認を `roles/logging` の中で自動でやる（journald の再起動前後で
+jail の状態を比べ、`Journal matches` が出ていることを `assert` する）。
+
+### ログが消えることの影響（受け入れる）
+
+| 変わること | 影響 |
+|---|---|
+| 180 日より古い journal は見られなくなる | 半年より前の障害調査は journal では追えない。必要なら外部に退避する（未対応。17 章） |
+| journal が 2G を超えると、180 日以内でも古いものから消える | 容量優先。6.7MB/日 なら 2G で約 300 日分なので、通常は 180 日が先に効く |
+| rsyslog のファイルは 26 週、バックアップのログも 26 週で消える | 同上。`/var/log` は最大でも数 GB に収まる |
+| 適用直後は何も消えない | 最古が 46 日なので 180 日の上限にはまだ当たらない。**容量が減るのはこれから** |
+
+`journalctl --vacuum-*` を手で叩く必要は無い（journald が定期処理で自分で消す）。
+今すぐ効かせたいときだけ使う。
+
+### 冪等性の根拠（2 回目は changed 0）
+
+| タスク | 2 回目が changed にならない理由 |
+|---|---|
+| `file`（`journald.conf.d`） | 既に 0755 root:root なら無変化 |
+| `template`（drop-in） | 内容が同じなら書かない → handler（restart）も通知されない |
+| `replace`（rsyslog の `rotate` 行） | 置換結果が元と同じなら `changed` にしない（実測: 1 回目 changed / 2 回目 ok） |
+| `logrotate --debug` | 書き換わったときだけ + `changed_when: false` |
+| `grep` / `systemctl is-active` / `fail2ban-client status` / `journalctl --disk-usage` | `changed_when: false`（読むだけ） |
+| `assert` / `debug` | 状態を持たない |
+
+journald の再起動は `template` が changed のときだけ（handler）。よって 2 回目の
+`--tags logging` は `changed=0` で、再起動も起きない。
+
+### `--check` での挙動
+
+`--check` ではファイルを書かないので、書いた後の検証（`rotate` 行の `grep` +
+`assert`、`logrotate --debug`、journald / fail2ban の稼働確認）は
+`when: not ansible_check_mode` で外してある。外さないと「まだ 4 のまま」の
+ファイルを見て落ちる。`--check` で「変わる」と出るのは drop-in の新規作成と
+`replace` の 1 行だけ。
+
+### ロールバック
+
+```bash
+sudo rm /etc/systemd/journald.conf.d/99-lamprey.conf
+sudo systemctl restart systemd-journald
+# rsyslog の logrotate を元に戻す（ansible 管理から外す場合）
+sudo sed -i -E 's/^([[:space:]]*)rotate[[:space:]]+26[[:space:]]*$/\1rotate 4/' \
+  /etc/logrotate.d/rsyslog
+```
+
+---
+
+## 12. アプリ反映（`app.yml`）
 
 `script/deploy_production.sh` と同じ流れを ansible にしたもの。今回そろえた点:
 
@@ -887,7 +1040,7 @@ rsync は同じ内容を送る。`app.yml` は `app_domain` の有無に応じ�
 
 ---
 
-## 12. 実行順序と、実行してはいけないタイミング
+## 13. 実行順序と、実行してはいけないタイミング
 
 ### 順序
 
@@ -923,7 +1076,7 @@ ansible-playbook playbooks/app.yml                   # 4. アプリの適用
 
 ---
 
-## 13. 本番で実行する前に（`--check --diff`）
+## 14. 本番で実行する前に（`--check --diff`）
 
 **本番 VPS には、このブランチの内容をまだ適用していない。** 適用は次の順で行う。
 
@@ -962,6 +1115,10 @@ ansible-playbook playbooks/site.yml
 - fail2ban のパッケージ 2 つ（`fail2ban` / `python3-systemd`）が「新規導入」、
   `/etc/fail2ban/jail.d/lamprey.local` が「作成」であること
   （`--check` では `fail2ban-client -t` とサービスの起動を行わないので落ちない）
+- `99-lamprey.conf`（journald）が「新規作成」、`/etc/logrotate.d/rsyslog` の
+  差分が **`rotate` 行の `4` → `26` だけ**であること（他の行は無変化）。
+  `agent-bank-backup` の差分が `rotate 8` → `26` とコメントだけであること
+  （書き換わった後の検証は `--check` では行わないので落ちない）
 
 > `--check` が失敗しうる箇所（どちらも「まだ管理していないホスト」でのみ）:
 > - `roles/docker` の `apt name=docker-ce`: apt のキャッシュに
@@ -972,7 +1129,7 @@ ansible-playbook playbooks/site.yml
 
 ---
 
-## 14. 検証の記録（本番未適用）
+## 15. 検証の記録（本番未適用）
 
 手元（macOS / ansible-core 2.17.14）と、使い捨ての Ubuntu 26.04
 コンテナ（systemd 起動・`--privileged`）で実施した。**本番 VPS には
@@ -998,6 +1155,7 @@ ansible-inventory --list   # OK
 | `security` | 38 |
 | `fail2ban` | 15（`security` の内数） |
 | `backup` | 9 |
+| `logging` | 19 |
 | `secrets` | 12 |
 | `malware` | 31 |
 
@@ -1013,6 +1171,7 @@ ansible-inventory --list   # OK
 | `agent-bank-backup.cron.j2` | 7 フィールド + `bash -n` | OK（`0 18 * * * root …`） |
 | `agent-bank-backup.logrotate.j2` | `logrotate --debug` | OK（weekly / 8 rotations） |
 | `jail.local.j2`（#182） | `fail2ban-client -t` + `fail2ban-client -d`（解釈後の実効値） | OK / `addaction ufw` / `addjournalmatch _SYSTEMD_UNIT=ssh.service` / `maxretry 5` / `findtime 10m` / `bantime 1h` |
+| `99-lamprey.conf.j2`（journald / #184） | 配置して `systemctl restart systemd-journald` → `systemd-analyze cat-config systemd/journald.conf` | OK / `MaxRetentionSec=180d` / `SystemMaxUse=2G` / `SystemMaxFileSize=100M` / `SystemMaxFiles=100`（`ForwardToSyslog=yes` は維持） |
 
 ### fail2ban の検証（#182）
 
@@ -1027,6 +1186,34 @@ ansible-inventory --list   # OK
 | フィルタが当たるか | `fail2ban-regex`（sshd / normal）に実ログ形式を食わせた | `Invalid user admin from 203.0.113.7 port …` が matched（6 行中 5 行、残り 1 行は `Connection closed by authenticating user` = normal では対象外） |
 | BAN の形 | `ufw 0.36.2` に `ufw prepend reject from 203.0.113.7 to any comment …`（action と同じ形） | `ufw status` に `Anywhere  REJECT IN  203.0.113.7  # by Fail2Ban …` が **ALLOW より上**に出る。IPv6（`2001:db8::1`）も `Anywhere (v6)  REJECT IN` で入り、`ufw delete …` で消える |
 | `_COMM` の実態 | コンテナで sshd を起動し、接続を保持したまま `ps -eo comm,args` / `/proc/<pid>/comm` | listener = `sshd`、接続処理 = `sshd-session`（OpenSSH 10.2p1）→ 10 章の `journalmatch` の根拠 |
+
+### ログの保持上限の検証（#184）
+
+本番には適用していない。`ubuntu:26.04` の使い捨てコンテナ（systemd 起動・`--privileged`）で確認した。
+
+| 検証 | 方法 | 結果 |
+|---|---|---|
+| drop-in が読まれるか | 置いて `systemctl restart systemd-journald` → `systemd-analyze cat-config systemd/journald.conf` | `MaxRetentionSec=180d` / `SystemMaxUse=2G` / `SystemMaxFileSize=100M` / `SystemMaxFiles=100`。`ForwardToSyslog=yes`（systemd パッケージの drop-in）はそのまま |
+| journald が設定を受け付けるか | 同上（文法エラーなら起動しない） | `active` / `journalctl --disk-usage` も動く |
+| rsyslog の置換 | 実物の `/etc/logrotate.d/rsyslog`（1 スタンザ / 6 ログ / `rotate 4`）に同じ `replace` を当てた | 変わったのは 8 行目だけ（`rotate 4` → `rotate 26`、行頭のタブは保持）。2 回目は `changed=False` |
+| logrotate の解釈 | `logrotate --debug /etc/logrotate.d/rsyslog` | `weekly empty log files are not rotated, (26 rotations)` |
+| バックアップの logrotate | 描画した template（26 週）で `logrotate --debug` | `(26 rotations)` で解釈される |
+| 役割を何度も適用 | `roles/logging` だけの play を（ubuntu:26.04 / systemd / ansible-core 2.20.1）で 3 回 | 1 回目 `changed=2`（drop-in + journald の再起動）、2・3 回目は `changed=0`（`skipped=4` は fail2ban 未導入と、未変更時の logrotate 検証）。drop-in を消して再実行すると `changed=2` で handler が走る |
+| fail2ban が止まらないか | `backend = systemd` の jail を起動 → journald を再起動 → 外から失敗ログイン | `Total failed` が 2 → 4 に増えた（再起動後も journal を読み続けている）。`Journal matches: _SYSTEMD_UNIT=ssh.service` のままで、fail2ban は `active` |
+| ロールの `--check` | `roles/logging` を `--check`（手元 macOS） | `failed=0`（`skipped=11`。書いた後の検証は外してある） |
+| 新しい置き場が無いホストの `--check` | 親ディレクトリ未作成のまま `template --check` | 落ちない（差分だけ表示。`file` の作成は `--check` では行われないが、`template` は失敗しない） |
+
+`logrotate --debug` の検証タスクは **終了コードが 0 でなければ play を止める**
+（`roles/backup` / `roles/malware` と同じ厳しさ）。コンテナの `/var/log` は 0777 で
+logrotate が `insecure permissions` を出して 1 を返すため、検証では 0755 に直して
+から実行した（実機の `/var/log` は 0755）。
+
+> 検証中に見つけた、本 Issue の範囲外の問題: `roles/malware` の
+> `/var/log/agent-bank/*.log` は `db-backup.log` も含むため、
+> `/etc/logrotate.d/agent-bank-backup` と重複する。実物の logrotate（3.22.0）で
+> 確かめると `duplicate log entry for /var/log/agent-bank/db-backup.log` を出して
+> `agent-bank-malware` を**丸ごとスキップ**した（= ClamAV / rkhunter のログが
+> 回らず、`logrotate` の終了コードも 1 になる）。17 章に未対応として記録した。
 
 ### 使い捨て Ubuntu 26.04 での実行（本番ではない）
 
@@ -1080,10 +1267,15 @@ ansible-inventory --list   # OK
   `Total failed` が増えることと `Banned IP list` を確認する。10 章）
 - `ufw` の REJECT ルールが実機の `ufw status` で見えること（形はコンテナの
   ufw 0.36.2 で確認済み。実機の UFW は既に active）
+- journald が実際に 180 日 / 2G で古いログを消すこと（検証した時点で最古が 46
+  日なので、上限に当たるのは数か月後。手で確かめるなら
+  `journalctl --vacuum-time=...` を使う）
+- rsyslog の logrotate が週次で 26 世代まで回ること（初回の週次実行で
+  `/var/log/syslog.1` 〜が増えることを 1 週間後に確認する）
 
 ---
 
-## 15. ドメイン確定後の手順
+## 16. ドメイン確定後の手順
 
 オーナー向けの手順書は [`documents/guides/domain_setup.md`](../documents/guides/domain_setup.md)。
 ドメイン取得 → DNS → パケットフィルタ → `app_domain` 指定で反映 → `force_ssl=true`、の順。
@@ -1091,7 +1283,7 @@ ansible-inventory --list   # OK
 
 ---
 
-## 16. 実態と違うまま残した点・未対応事項
+## 17. 実態と違うまま残した点・未対応事項
 
 ### ansible が実態に足す差分（適用すると変わる点）
 
@@ -1105,6 +1297,9 @@ ansible-inventory --list   # OK
 | `/opt/agent-bank/REVISION` を新設 | `.git` を送らないので、稼働 commit の手がかりが要る |
 | `docker.sources` をコメント付きの deb822 で書き直す | フィールドは実態と同じ（Types / URIs / Suites / Components / Architectures / Signed-By）。`--diff` で確認してから適用する |
 | **fail2ban を新規導入**（パッケージ 2 / `jail.d/lamprey.local` / サービス有効化）（#182） | 実態に無いものを足す唯一の箇所。SSH の反復試行（7 日で `Invalid user` 9909 件）に対する防御が今は無いため。`--check --diff` で jail の中身を先に見る |
+| `/etc/systemd/journald.conf.d/99-lamprey.conf` を新設（180 日 / 2G / 100M × 100）（#184） | 期間の上限が無いまま放置しないため。`journald.conf` 本体は触らない（11 章） |
+| `/etc/logrotate.d/rsyslog` の `rotate 4` → `26`（#184） | 保持期間を 6 か月に揃えるため。`--diff` で「変わったのは `rotate` 行だけ」を確認してから適用する |
+| `/etc/logrotate.d/agent-bank-backup` の `rotate 8` → `26`（#184） | 同上（11 章） |
 
 ### 未対応（実態のまま。勝手に導入しない）
 
@@ -1112,7 +1307,8 @@ ansible-inventory --list   # OK
 |---|---|---|---|
 | `Invalid user` のログ監視なし | 何もしない | 監視基盤が無い | journald の集約か、`lastb` の日次レポート |
 | Docker の build cache 18GB が未管理 | 何もしない | `docker builder prune` は次のビルドを遅くする。実行タイミングは人の判断 | systemd timer で `docker builder prune --keep-storage 5GB` を週次 |
-| journald の容量上限なし | 何もしない | 実態は既定（FS の 10%）。jimlux は `SystemMaxUse` を絞っている | `roles/common` に journald の drop-in を足す（要実測） |
+| journald に 6 か月より古いログが残らない（#184） | 180 日 / 2G が上限 | 6 か月より前の障害調査は journal では追えない | 必要になったら外部（別ホスト / オブジェクトストレージ）へ退避する。今は退避先がない |
+| `/var/log/agent-bank/db-backup.log` の logrotate 定義が重複している（#184 で発見） | `roles/malware` の `/var/log/agent-bank/*.log` と `roles/backup` の `/var/log/agent-bank/db-backup.log` が同じファイルを指す。実物の logrotate は `duplicate log entry` を出して `agent-bank-malware` を**丸ごとスキップ**する（= ClamAV / rkhunter のログも回らず、終了コード 1） | 本 Issue は保持**期間**の変更なので、定義の持ち主を変えるのは別 Issue にする（勝手に malware 側の glob を変えない） | `roles/malware` の glob を `/var/log/agent-bank/clamav-scan.log /var/log/agent-bank/rkhunter-check.log` に絞り、保持も 26 週に揃える（要 `logrotate --debug` での再確認） |
 | `ADMIN_ALLOWED_IPS` が空（管理画面の IP 制限なし） | 変数だけ用意 | オーナーの固定 IP が決まっていない | IP 確定後に `-e admin_allowed_ips=...` で `app.yml` |
 | `ubuntu` に OS パスワードが設定されている | 触らない | パスワード削除は締め出しリスク。実効は鍵のみ | 9 章の 5 番（`passwd -l`）を、鍵ログイン確認後に |
 | `.env` 30 キー / `.env.example` 44 キー | 触らない | 秘密の正本は VPS の `.env`。差分の解消は秘密の棚卸しが必要 | `.env.example` を「実際に使うキー」に整理（秘密は移さない） |
@@ -1128,3 +1324,7 @@ ansible-inventory --list   # OK
 - `/dev/shm` の `noexec` は適用しない（Docker の `/dev/shm` に伝播して
   アプリが落ちる）。代わりに「`noexec` になっていないこと」を毎回検査する。
 - `compose.production.yaml` / `Caddyfile` / `script/` の本体は触らない。
+- バックアップ本体の世代（`script/db_backup.sh` の `KEEP=14`）は変えない。
+  ログの保持（#184 の 180 日）とは別物（11 章）。
+- `ForwardToSyslog` は触らない（journald と rsyslog の二重記録を維持。
+  fail2ban が journald を正本にしている。10 章）。

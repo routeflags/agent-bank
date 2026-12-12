@@ -5,6 +5,7 @@
 #   /etc/cron.d/agent-bank-backup      毎日 18:00（サーバーのローカル時刻 = JST）
 #                                       KEEP=14 で script/db_backup.sh を回す
 #   /etc/logrotate.d/agent-bank-backup weekly / rotate 8 / compress / copytruncate
+#                                       → Issue #184 で rotate 26 週（≒182 日）へ
 #
 # ダンプ本体（/var/backups/agent-bank/db）の世代管理は db_backup.sh の側で
 # 行う（このロールは触らない）。
@@ -29,5 +30,7 @@ backup_log: /var/log/agent-bank/db-backup.log
 backup_log_dir: /var/log/agent-bank
 # /var/log 配下の慣例に合わせる（adm グループはログを読むためのもの）。
 backup_log_group: adm
-# logrotate の世代数。
-backup_logrotate_rotate: 8
+# logrotate の世代数。Issue #184 で「ログは最低 6 か月」に揃えた（8 → 26 週
+# ≒ 182 日）。正本は inventory/group_vars/all/vars.yml の log_logrotate_rotate
+# （roles/logging と同じ値を使う）。
+backup_logrotate_rotate: "{{ log_logrotate_rotate | default(26) }}"

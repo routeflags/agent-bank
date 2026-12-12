@@ -12,6 +12,7 @@
 #   roles/docker   docker-ce 系（公式リポジトリ + keyring + deb822）
 #   roles/security UFW（22/80/443）+ SSH の明示化 + fail2ban
 #   roles/backup   /etc/cron.d/agent-bank-backup + logrotate
+#   roles/logging  journald の保持上限 + rsyslog の logrotate（#184）
 #   roles/secrets  ~/.env の権限 / ~/.sudo_pass / ROOT_PASSWORD 行の削除
 #   roles/malware  ClamAV（週次）+ rkhunter（日次）
 #
@@ -25,6 +26,7 @@
 #   ansible-playbook playbooks/site.yml --tags security   # UFW / SSH / fail2ban
 #   ansible-playbook playbooks/site.yml --tags fail2ban   # fail2ban（単独）
 #   ansible-playbook playbooks/site.yml --tags backup     # cron / logrotate
+#   ansible-playbook playbooks/site.yml --tags logging    # ログの保持上限（#184）
 #   ansible-playbook playbooks/site.yml --tags secrets    # 秘密ファイルの収束
 #   ansible-playbook playbooks/site.yml --tags malware    # マルウェア対策
 #
@@ -59,6 +61,8 @@
       tags: [security]
     - role: backup
       tags: [backup]
+    - role: logging
+      tags: [logging]
 
   tasks:
     # --- 秘密ファイルの収束（documents/ops/secret_handling.md §3 の自動化） ---
