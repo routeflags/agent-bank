@@ -66,7 +66,7 @@ RSpec.describe "lamprey:plans:seed_defaults", type: :task do
     community = FactoryBot.create(:community)
 
     run_task(community.id)
-    expect { run_task(community.id) }.not_to change { MonthlyPlan.count }
+    expect { run_task(community.id) }.not_to(change { MonthlyPlan.count })
     expect(MonthlyPlan.where(community_id: community.id).count).to eq(3)
   end
 end
