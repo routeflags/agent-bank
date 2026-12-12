@@ -535,5 +535,77 @@ namespace :lamprey do
       report = LampreyBilling.read_only { BillingUsageReport.for_period(from: from, to: to) }
       LampreyBilling.print_plan_margins(report, model_name: args[:model], fx: LampreyBilling.fx_rate)
     end
+
+    # 保存済み `cost_cents` を現在の単価で計算し直す（Issue #196）。
+    #
+    # 既定は dry-run（差分を出すだけ）。`APPLY=1` のときだけ書き換える。
+    # 対象は `from..to` の期間に作成された行。単価が未設定のモデルはスキップし、
+    # 保存値を 0 に潰さない。
+    #
+    # 方針（`documents/guides/usage_billing_reconciliation.md` §7）:
+    # 保存値は「その行を作った時点の単価」を正とし、通常は遡及しない。
+    # ただし #94 以前の `to_i` 切り捨てで 0 に潰れた行は欠損なので、
+    # 一度だけ再計算し、根拠（再計算日時と使った単価）を `metadata` に残す。
+    desc "usage_records.cost_cents を現在の単価で再計算する（既定 dry-run、APPLY=1 で更新）"
+    task :backfill_cost_cents, %i[from to] => :environment do |_task, args|
+      from, to = LampreyBilling.period(args)
+      apply = %w[1 true yes].include?(ENV["APPLY"].to_s.strip.downcase)
+
+      scope = UsageRecord.where(created_at: from..to).includes(:ai_model).order(:id)
+      changed = []
+      skipped = 0
+
+      scope.find_each do |record|
+        model = record.ai_model
+        if model.nil? || model.cost_per_1k_input.nil? || model.cost_per_1k_output.nil?
+          skipped += 1
+          next
+        end
+
+        recomputed = model.cost_cents(record.input_tokens, record.output_tokens)
+        next if recomputed.nil? || (record.cost_cents - recomputed).abs < BigDecimal("0.005")
+
+        changed << [record, recomputed]
+      end
+
+      total_before = scope.sum(:cost_cents)
+      total_after = scope.sum(:cost_cents) + changed.sum { |(record, cents)| cents - record.cost_cents }
+
+      puts "対象: #{scope.count} 行 / 再計算: #{changed.size} 行 / スキップ（単価未設定）: #{skipped} 行"
+      changed.first(20).each do |(record, cents)|
+        puts format("  id=%<id>d %<model>s in=%<in>d out=%<out>d %<before>s -> %<after>s",
+                    id: record.id, model: record.ai_model.model_id,
+                    in: record.input_tokens.to_i, out: record.output_tokens.to_i,
+                    before: record.cost_cents.to_s("F"), after: cents.to_s("F"))
+      end
+      puts "  ... 他 #{changed.size - 20} 行" if changed.size > 20
+      puts format("合計 cost_cents: %<before>s -> %<after>s", before: total_before.to_s("F"), after: total_after.to_s("F"))
+
+      unless apply
+        puts "dry-run（書き込みなし）。適用するには APPLY=1 を付けて再実行する。"
+        next
+      end
+
+      now = Time.current.iso8601
+      UsageRecord.transaction do
+        changed.each do |(record, cents)|
+          # MariaDB の json 列は Rails から見ると :text なので、読み出しは
+          # String（JSON 文字列）になることがある。どちらでも扱えるようにする。
+          current = record.metadata
+          current = JSON.parse(current) if current.is_a?(String) && current.present?
+          metadata = (current || {}).merge(
+            "cost_recomputed_at" => now,
+            "cost_recomputed_from" => {
+              "cost_per_1k_input" => record.ai_model.cost_per_1k_input.to_s,
+              "cost_per_1k_output" => record.ai_model.cost_per_1k_output.to_s
+            },
+            "cost_cents_before_recompute" => record.cost_cents.to_s("F")
+          )
+          # `updated_at` は触らない（行の生成時刻の記録を保つ）。
+          record.update_columns(cost_cents: cents, metadata: metadata.to_json)
+        end
+      end
+      puts "更新: #{changed.size} 行（metadata に再計算日時と単価を記録）"
+    end
   end
 end
