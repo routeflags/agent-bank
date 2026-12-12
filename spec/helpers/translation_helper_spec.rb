@@ -7,6 +7,12 @@ require 'spec_helper'
 # `t(...).html_safe` を直接使うと補間値がエスケープされない。
 # 補間値を含む翻訳はすべて `t_html` を通す方針なので、その振る舞いをここで固定する。
 RSpec.describe TranslationHelper, type: :helper do
+  # 期待値に英語の文言（"Transaction #42" / "past 5 days"）を含むため、
+  # 環境の既定ロケールに左右されないよう en で固定する。
+  around do |example|
+    I18n.with_locale(:en) { example.run }
+  end
+
   it "補間値をエスケープしてから翻訳に埋め込む" do
     url = 'https://example.com/"><img src=x onerror=alert(1)>'
     html = helper.t_html('admin2.domain.domain_adress', url: url)
