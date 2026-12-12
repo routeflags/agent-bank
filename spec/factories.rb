@@ -575,6 +575,30 @@ FactoryBot.define do
     current_period_end { 1.year.from_now }
   end
 
+  # 月額プランの定義（Issue #179）。
+  factory :monthly_plan do
+    community
+    sequence(:name) { |n| "月額プラン#{n}" }
+    price_cents { 1_000 }
+    credit_rate_percent { 110 }
+    stripe_product_id { "prod_test_1" }
+    stripe_price_id { "price_test_1" }
+    active { true }
+    position { 0 }
+  end
+
+  # 月額プランの契約行（出品に紐付かない）。
+  factory :monthly_plan_subscription, class: 'UserPlanSubscription' do
+    person
+    monthly_plan
+    billing_model { UserPlanSubscription::PLAN_BILLING_MODEL }
+    status { "active" }
+    credit_rate_percent { 110 }
+    sequence(:stripe_subscription_id) { |n| "sub_test_#{n}" }
+    current_period_start { Time.current }
+    current_period_end { 1.month.from_now }
+  end
+
   factory :credit_transaction do
     wallet
     transaction_type { "topup" }

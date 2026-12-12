@@ -45,11 +45,15 @@ class Wallet < ApplicationRecord
   # @param amount_cents [Numeric] amount to credit (positive, yen with up to 2 decimals)
   # @param stripe_payment_id [String, nil] Stripe PaymentIntent ID for audit trail
   # @param freemius_payment_id [String, nil] Freemius payment ID for audit trail
+  # @param metadata [Hash] extra audit fields merged into the ledger metadata
+  #   (e.g. 月額プランの付与: source / plan_id / subscription_id)
   # @return [CreditTransaction, nil] the created record, or nil if already credited
-  def topup!(amount_cents, stripe_payment_id: nil, freemius_payment_id: nil)
+  def topup!(amount_cents, stripe_payment_id: nil, freemius_payment_id: nil,
+             metadata: {})
     transaction do
       lock!
-      if already_credited?(stripe_payment_id: stripe_payment_id, freemius_payment_id: freemius_payment_id)
+      if already_credited?(stripe_payment_id: stripe_payment_id,
+                           freemius_payment_id: freemius_payment_id)
         return nil
       end
 
@@ -57,10 +61,14 @@ class Wallet < ApplicationRecord
       credit_transactions.create!(
         transaction_type: "topup",
         amount_cents: amount_cents,
-        metadata: {
-          stripe_payment_id: stripe_payment_id,
-          freemius_payment_id: freemius_payment_id
-        }.compact.to_json
+        # 呼び出し側の metadata で冪等キーを上書きできないよう、予約キーは
+        # 最後にマージする（レビュー指摘 🟢15）。
+        metadata: metadata.stringify_keys.merge(
+          {
+            "stripe_payment_id" => stripe_payment_id,
+            "freemius_payment_id" => freemius_payment_id
+          }.compact
+        ).to_json
       )
     end
   end

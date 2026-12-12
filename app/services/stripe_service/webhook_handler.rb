@@ -13,6 +13,12 @@ module StripeService
       charge.refunded
       checkout.session.completed
       checkout.session.expired
+      customer.subscription.created
+      customer.subscription.deleted
+      customer.subscription.updated
+      invoice.paid
+      invoice.payment_failed
+      invoice.payment_succeeded
     ].freeze
 
     class << self
@@ -59,12 +65,12 @@ module StripeService
       def dispatch(event)
         object = event.data.object
 
-        # コネクテッドアカウント側のイベントはウォレットチャージの加算対象外。
-        # 出品者が自分のアカウントで `source=wallet_topup` の Checkout を作っても、
-        # プラットフォームに入金がないまま残高が増えないようにする。
-        if event.type.to_s.start_with?("checkout.session.") && event["account"].present?
-          return :ignored
-        end
+        # コネクテッドアカウント側のイベントはプラットフォームの残高・契約に
+        # 反映しない。出品者が自分のアカウントで `source=wallet_topup` の
+        # Checkout を作っても、プラットフォームに入金がないまま残高が増えない
+        # ようにする。月額プラン（invoice / customer.subscription）も同じ理由で
+        # 除外する。
+        return :ignored if connected_account_event?(event)
 
         case event.type
         when "account.updated"
@@ -79,7 +85,23 @@ module StripeService
           handle_checkout_session_completed(object)
         when "checkout.session.expired"
           handle_checkout_session_expired(object)
+        when "customer.subscription.created", "customer.subscription.updated"
+          sync_monthly_plan_subscription(object)
+        when "customer.subscription.deleted"
+          sync_monthly_plan_subscription(object, canceled: true)
+        when "invoice.paid", "invoice.payment_succeeded"
+          credit_monthly_plan(object)
+        when "invoice.payment_failed"
+          mark_monthly_plan_past_due(object)
         end
+      end
+
+      # コネクテッドアカウント由来のイベントか。
+      def connected_account_event?(event)
+        return false if event["account"].blank?
+
+        prefixes = %w[checkout.session. invoice. customer.subscription.]
+        prefixes.any? { |prefix| event.type.to_s.start_with?(prefix) }
       end
 
       # ウォレットチャージの Checkout 完了（Issue #178）。
@@ -239,6 +261,44 @@ module StripeService
         return payment_intent if payment_intent.is_a?(String)
 
         payment_intent.respond_to?(:id) ? payment_intent.id : nil
+      end
+
+      # 月額プランの契約状態をローカルに同期する（Issue #179）。
+      #
+      # 自アプリの契約でない（metadata に目印が無い）場合は :ignored を返し、
+      # イベント記録も ignored にする。
+      def sync_monthly_plan_subscription(subscription, canceled: false)
+        row = StripeService::MonthlyPlanSync.from_subscription(
+          subscription, canceled: canceled
+        )
+        return :ignored if row.nil?
+
+        row
+      end
+
+      # 請求の支払い完了でウォレットにクレジットを付与する（冪等）。
+      #
+      # `invoice.paid` と `invoice.payment_succeeded` の両方を購読しているが、
+      # 付与は `Wallet#topup!` が invoice.id で冪等化するため二重にならない。
+      def credit_monthly_plan(invoice)
+        result = StripeService::MonthlyPlanCredit.call(invoice)
+        ignored_statuses = %i[missing_invoice unknown_subscription]
+        return :ignored if ignored_statuses.include?(result.status)
+
+        result
+      end
+
+      # 支払い失敗で past_due にする（付与はしない。3 日後に停止する）。
+      def mark_monthly_plan_past_due(invoice)
+        row = StripeService::MonthlyPlanSync.from_invoice(invoice)
+        return :ignored if row.nil?
+
+        row.mark_past_due!
+        Rails.logger.warn(
+          "[StripeWebhook] monthly plan past_due subscription=#{row.id} " \
+          "invoice=#{invoice['id']}"
+        )
+        row
       end
 
       # 出品者アカウントの本人確認進捗を保存する。

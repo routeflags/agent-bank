@@ -107,6 +107,13 @@
             %span.raku-summary__icon 💰
             = t('lamprey.mypage.seller_earning_label')
           .raku-summary__value= "¥#{number_with_precision(@seller_earning_total_cents, precision: 2, strip_insignificant_zeros: true, delimiter: ',')}"
+        -# 月額プランの導線（Issue #179）。プラン一覧・契約・解約はここから。
+        .raku-summary__item.raku-summary__item--monthly-plan
+          .raku-summary__label
+            %span.raku-summary__icon 🔁
+            = t('monthly_plans.title')
+          .raku-summary__action
+            = link_to t('monthly_plans.title'), monthly_plans_path
 
     -# ── Seller earnings（受取履歴・本人のみ）──────────────
     - if current_user?(person)

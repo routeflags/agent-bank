@@ -92,6 +92,7 @@ ja:
         stripe: Stripe設定
         paypal: PayPal設定
         transaction_size: 最低リスト価格
+        monthly_plans: 月額プラン
       emails:
         email_users: メール作成
         automatic_newsletter: 自動ニュースレター
@@ -680,6 +681,41 @@ ja:
       message: メッセージ
       accepted: 承認済み
       date_sent: 送信済み
+    # 月額プランの管理（Issue #179）
+    monthly_plans:
+      info_header: 月額プラン
+      info_text: 月額プランは、毎月の継続課金でウォレットにクレジットを補充する仕組みです。契約者はどのペルソナでも使えます。Stripe の Product / Price は作成ボタンから作れますが、制限キー（rk_live_）で権限が足りない場合はダッシュボードで作った Price ID を手入力してください。
+      new_header: プランを追加
+      new_text: 金額と付与率はここで管理します。Stripe 側の Price を作り直した場合は、Price ID を更新してください。
+      name: プラン名
+      description: 説明
+      price_cents: 月額（円）
+      credit_rate_percent: 付与率（%）
+      credit_preview: 毎月の付与クレジット
+      stripe_product_id: Stripe Product ID
+      stripe_price_id: Stripe Price ID
+      position: 表示順
+      active: 有効（新規受付する）
+      status: 状態
+      inactive: 停止中
+      actions: 操作
+      rate_value: "%{rate}%%"
+      price_hint: 50 円〜100,000 円の整数で入力してください。
+      credit_rate_hint: 100 で月額と同額、110 で 10%% 増しのクレジットが毎月付与されます。付与額は請求額 × 付与率（切り捨て）です。
+      stripe_hint: 空欄のまま保存し、「Stripe に作成」で自動入力することもできます。
+      stripe_unconfigured: Stripe が未設定です。Product / Price の作成はできませんが、Price ID を手入力すればプランは公開できます。
+      stripe_created: Stripe に Product / Price を作成しました
+      stripe_failed: "Stripe 側を作成できませんでした（Price ID を手入力してください）: %{message}"
+      created: プランを作成しました
+      updated: プランを更新しました
+      toggled: "「%{name}」の受付状態を切り替えました"
+      toggle: 受付の切替
+      edit: 編集
+      edit_header: "プランを編集: %{name}"
+      back_to_list: 一覧に戻る
+      create_on_stripe: Stripe に作成
+      not_created: 未作成
+      empty: 月額プランはまだありません。
     # MCP 用パーソナルアクセストークンの一覧・失効（Issue #147）
     api_tokens:
       member: 会員

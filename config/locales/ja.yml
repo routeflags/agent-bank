@@ -2723,3 +2723,44 @@ ja:
       "no": "なし"
       privacy_value: "外部APIとの連携あり"
       cancellation_value: "購入後7日以内"
+  # 月額プラン（Issue #179）
+  monthly_plans:
+    title: 月額プラン
+    lead: 月額プランを契約すると、毎月の請求額に応じたクレジットがウォレットに補充されます。クレジットはどのペルソナにも使えます。
+    plans_heading: 選べるプラン
+    price: "月額 %{price}"
+    credit: "毎月 %{credit} 分のクレジット（付与率 %{rate}%%）"
+    subscribe: このプランを契約する
+    current_heading: 現在のご契約
+    plan_label: プラン
+    status_label: 状態
+    next_renewal_label: 次回更新日
+    unknown_plan: (終了したプラン)
+    cancel: 期間末に解約する
+    cancel_note: 解約しても現在の期間の末日まではご利用いただけます。日割りの返金は行いません。
+    cancel_scheduled: 現在の期間の末日で解約されます。
+    resume: 解約を取り消す
+    canceled_at_period_end: 期間末での解約を受け付けました
+    resumed: 解約を取り消しました
+    checkout_success: お申し込みを受け付けました。反映まで少し時間がかかることがあります。
+    checkout_cancel: お申し込みを中断しました。
+    checkout_failed: 決済ページの作成に失敗しました。時間をおいて再度お試しください。
+    update_failed: 解約の手続きに失敗しました。時間をおいて再度お試しください。
+    no_subscription: 有効なご契約がありません。
+    plan_unavailable: このプランは現在お申し込みいただけません。
+    already_subscribed: すでに契約中です。
+    empty: 現在お申し込みいただけるプランはありません。
+    stripe_unavailable: ただいま決済を停止しています。時間をおいてお試しください。
+    statuses:
+      active: 有効
+      past_due: お支払いの確認中
+      paused: 停止中
+      canceled: 解約済み
+    mailer:
+      canceled_after_failed_payment:
+        subject: 月額プランのお支払いが確認できないため停止しました
+        greeting: "%{name} 様"
+        body: 月額プラン「%{plan}」のお支払いを 3 日間確認できなかったため、契約を停止しました。
+        retry_hint: クレジットカードの情報をご確認のうえ、必要であれば再度お申し込みください。
+        amount_note: 停止後は、新しいクレジットの付与は行われません。
+        footer: "%{community}"

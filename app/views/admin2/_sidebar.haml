@@ -145,6 +145,8 @@
           - if stripe_allowed
             %li#stripe{class: active_li('stripe')}
               = link_to t('admin2.sidebar.payment_system.stripe'), admin2_payment_system_stripe_index_path
+          %li#monthlyplans{class: active_li('monthly_plans')}
+            = link_to t('admin2.sidebar.payment_system.monthly_plans'), admin2_payment_system_monthly_plans_path
       / Email
       %ul.category-title
         %li

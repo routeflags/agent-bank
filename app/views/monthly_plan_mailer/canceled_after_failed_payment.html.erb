@@ -1,0 +1,19 @@
+%p
+  = t('monthly_plans.mailer.canceled_after_failed_payment.greeting',
+    name: PersonViewUtils.person_display_name(@person, @community))
+
+%p
+  = t('monthly_plans.mailer.canceled_after_failed_payment.body',
+    plan: @plan_name || t('monthly_plans.unknown_plan'))
+
+%p
+  = t('monthly_plans.mailer.canceled_after_failed_payment.amount_note')
+
+%p
+  = t('monthly_plans.mailer.canceled_after_failed_payment.retry_hint')
+
+%hr
+
+%p.muted
+  = t('monthly_plans.mailer.canceled_after_failed_payment.footer',
+    community: @community.name(@community.default_locale))

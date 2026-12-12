@@ -25,6 +25,15 @@ module StripeService
           PaymentSettings.where(community_id: community, payment_gateway: :stripe, payment_process: :preauthorize).first
         end
 
+        # このコミュニティで Stripe 決済が使えるか（キーがあり、停止されていない）。
+        #
+        # ウォレットチャージ・月額プランなど「お金を動かす機能」の入口は
+        # すべてこの 1 箇所で判定する（判定が散らばると停止スイッチが漏れる）。
+        def payment_enabled?(community)
+          settings = payment_settings_for(community)
+          settings.present? && settings.active? && settings.api_private_key.present?
+        end
+
         def configure_payment_for(settings)
           Stripe.api_version = API_2019_12_03
           # 未設定（キー空）の設定行では復号せずに空キーで扱い、ページ描画を壊さない
@@ -340,6 +349,87 @@ module StripeService
             options[:idempotency_key] = idempotency_key if idempotency_key.present?
 
             Stripe::Checkout::Session.create(params.compact, options)
+          end
+        end
+
+        # 月額プランの契約用 Checkout Session（Issue #179）。
+        #
+        # `mode: 'subscription'` は既存 Price（price_...）を参照する。金額を
+        # リクエストで決めない（価格の正は Stripe の Price）ため、`price_data`
+        # は使わない。`subscription_data.metadata` に契約者・プランを埋め込み、
+        # Webhook（customer.subscription.created）がローカル行を作れるようにする。
+        def create_subscription_checkout_session(community:, price_id:, success_url:,
+                                                 cancel_url:, metadata: {},
+                                                 customer: nil, customer_email: nil,
+                                                 client_reference_id: nil,
+                                                 idempotency_key: nil)
+          with_stripe_payment_config(community) do |_payment_settings|
+            params = {
+              mode: 'subscription',
+              payment_method_types: ['card'],
+              line_items: [{ price: price_id, quantity: 1 }],
+              success_url: success_url,
+              cancel_url: cancel_url,
+              client_reference_id: client_reference_id,
+              metadata: metadata,
+              subscription_data: { metadata: metadata }
+            }
+            if customer.present?
+              params[:customer] = customer
+            elsif customer_email.present?
+              params[:customer_email] = customer_email
+            end
+
+            options = { stripe_version: CHECKOUT_API_VERSION }
+            options[:idempotency_key] = idempotency_key if idempotency_key.present?
+
+            Stripe::Checkout::Session.create(params.compact, options)
+          end
+        end
+
+        # サブスクリプションの更新（期間末解約の設定・取消）。
+        def update_subscription(community:, subscription_id:, params: {})
+          with_stripe_payment_config(community) do |_payment_settings|
+            Stripe::Subscription.update(subscription_id, params,
+                                        { stripe_version: CHECKOUT_API_VERSION })
+          end
+        end
+
+        # サブスクリプションを即時解約する（ダニングの停止で使う）。
+        def cancel_subscription(community:, subscription_id:)
+          with_stripe_payment_config(community) do |_payment_settings|
+            Stripe::Subscription.cancel(subscription_id, {},
+                                        { stripe_version: CHECKOUT_API_VERSION })
+          end
+        end
+
+        # 月額プランの Product を作る。
+        #
+        # 制限キー（rk_live_）では Products の書き込み権限が無いことがあり、
+        # `Stripe::PermissionError` で落ちる。呼び出し側（管理画面）はこれを
+        # 捕捉してエラー表示し、Price ID の手入力で運用を継続する。
+        def create_product(community:, name:, description: nil, metadata: {})
+          with_stripe_payment_config(community) do |_payment_settings|
+            params = { name: name, description: description, metadata: metadata }
+            Stripe::Product.create(params.compact,
+                                   { stripe_version: CHECKOUT_API_VERSION })
+          end
+        end
+
+        # 月額（毎月更新）の Price を作る。JPY はゼロ小数通貨なので
+        # `unit_amount` は「円」そのもの。
+        def create_recurring_price(community:, product_id:, unit_amount:, currency:,
+                                   metadata: {})
+          with_stripe_payment_config(community) do |_payment_settings|
+            params = {
+              product: product_id,
+              unit_amount: unit_amount,
+              currency: currency.to_s.downcase,
+              recurring: { interval: 'month' },
+              metadata: metadata
+            }
+            Stripe::Price.create(params,
+                                { stripe_version: CHECKOUT_API_VERSION })
           end
         end
 

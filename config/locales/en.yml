@@ -3162,3 +3162,44 @@ en:
       back_to_top: "Back to top"
       back_to_mypage: "Back to mypage"
       wallet_delay_note: "It may take a few seconds for the balance to update."
+  # Monthly plans (Issue #179)
+  monthly_plans:
+    title: Monthly plans
+    lead: A monthly plan tops up your wallet with credits every month. The credits can be used with any persona.
+    plans_heading: Available plans
+    price: "%{price} / month"
+    credit: "%{credit} credits every month (rate %{rate}%%)"
+    subscribe: Subscribe to this plan
+    current_heading: Your current plan
+    plan_label: Plan
+    status_label: Status
+    next_renewal_label: Next renewal
+    unknown_plan: (ended plan)
+    cancel: Cancel at period end
+    cancel_note: You can keep using the plan until the end of the current period. We do not refund partially used periods.
+    cancel_scheduled: The plan will end at the end of the current period.
+    resume: Keep the plan
+    canceled_at_period_end: Scheduled the cancellation at the end of the period
+    resumed: Cancelled the scheduled cancellation
+    checkout_success: We received your request. It may take a moment to be reflected.
+    checkout_cancel: Your request was interrupted.
+    checkout_failed: Could not create the payment page. Please try again later.
+    update_failed: Could not change the plan. Please try again later.
+    no_subscription: You do not have an active subscription.
+    plan_unavailable: This plan is not accepting new subscribers.
+    already_subscribed: You are already subscribed.
+    empty: There are no plans available right now.
+    stripe_unavailable: Payments are currently disabled. Please try again later.
+    statuses:
+      active: Active
+      past_due: Payment pending
+      paused: Paused
+      canceled: Cancelled
+    mailer:
+      canceled_after_failed_payment:
+        subject: Your monthly plan was stopped because the payment could not be confirmed
+        greeting: "Hi %{name},"
+        body: We could not confirm the payment for the monthly plan \"%{plan}\" for 3 days, so we stopped the subscription.
+        retry_hint: Please check your card details and subscribe again if you wish to continue.
+        amount_note: After stopping, no new credits are granted.
+        footer: "%{community}"

@@ -1,0 +1,49 @@
+= form_for plan, url: form_url, method: form_method,
+  html: { class: %w[content-card-section-form] } do |f|
+  - if plan.errors.any?
+    .alert.alert-danger{role: 'alert'}
+      %ul.mb-0
+        - plan.errors.full_messages.each do |message|
+          %li= message
+
+  .form-group
+    = f.label :name, t('admin2.monthly_plans.name')
+    = f.text_field :name, class: %w[form-control]
+
+  .form-group
+    = f.label :description, t('admin2.monthly_plans.description')
+    = f.text_area :description, class: %w[form-control], rows: 2
+
+  .form-group
+    = f.label :price_cents, t('admin2.monthly_plans.price_cents')
+    = f.number_field :price_cents, class: %w[form-control],
+      min: MonthlyPlan::MIN_PRICE_CENTS, max: MonthlyPlan::MAX_PRICE_CENTS
+    %p.form-text= t('admin2.monthly_plans.price_hint')
+
+  .form-group
+    = f.label :credit_rate_percent,
+      t('admin2.monthly_plans.credit_rate_percent')
+    = f.number_field :credit_rate_percent, class: %w[form-control],
+      min: MonthlyPlan::MIN_CREDIT_RATE_PERCENT,
+      max: MonthlyPlan::MAX_CREDIT_RATE_PERCENT
+    %p.form-text= t('admin2.monthly_plans.credit_rate_hint')
+
+  .form-group
+    = f.label :stripe_price_id, t('admin2.monthly_plans.stripe_price_id')
+    = f.text_field :stripe_price_id, class: %w[form-control]
+    %p.form-text= t('admin2.monthly_plans.stripe_hint')
+
+  .form-group
+    = f.label :stripe_product_id, t('admin2.monthly_plans.stripe_product_id')
+    = f.text_field :stripe_product_id, class: %w[form-control]
+
+  .form-group
+    = f.label :position, t('admin2.monthly_plans.position')
+    = f.number_field :position, class: %w[form-control], min: 0
+
+  .form-group.form-check
+    = f.check_box :active, class: %w[form-check-input]
+    = f.label :active, t('admin2.monthly_plans.active'),
+      class: %w[form-check-label]
+
+  = f.submit t('admin2.save_changes'), class: %w[btn btn-primary]

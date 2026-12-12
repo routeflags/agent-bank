@@ -1,0 +1,69 @@
+- content_for :title do
+  = t('admin2.sidebar.payment_system.monthly_plans')
+
+.content-card-header
+  %h1.content-card-header-title
+    = t('admin2.sidebar.payment_system.monthly_plans')
+
+.content-card-section-container{style: 'max-width: none;'}
+  %section.content-card-section
+    %p.ingress= t('admin2.monthly_plans.info_text')
+    - unless @stripe_configured
+      .alert.alert-warning{role: 'status'}
+        = t('admin2.monthly_plans.stripe_unconfigured')
+
+  - if @plans.empty?
+    %section.content-card-section
+      %p.ingress= t('admin2.monthly_plans.empty')
+  - else
+    .table-responsive
+      %table.table.table-hover
+        %thead
+          %tr
+            %th{scope: 'col'}= t('admin2.monthly_plans.name')
+            %th{scope: 'col'}= t('admin2.monthly_plans.price_cents')
+            %th{scope: 'col'}= t('admin2.monthly_plans.credit_rate_percent')
+            %th{scope: 'col'}= t('admin2.monthly_plans.credit_preview')
+            %th{scope: 'col'}= t('admin2.monthly_plans.stripe_price_id')
+            %th{scope: 'col'}= t('admin2.monthly_plans.status')
+            %th{scope: 'col'}= t('admin2.monthly_plans.actions')
+        %tbody
+          - @plans.each do |plan|
+            %tr
+              %td= plan.name
+              %td= money_label(plan.price_cents)
+              %td= t('admin2.monthly_plans.rate_value',
+                rate: plan.credit_rate_percent)
+              %td
+                = money_label(plan.monthly_credit_cents)
+              %td
+                - if plan.stripe_price_id.present?
+                  %code= plan.stripe_price_id
+                - else
+                  %span.text-muted= t('admin2.monthly_plans.not_created')
+              %td
+                - if plan.active?
+                  %span.badge.badge-positive
+                    = t('admin2.monthly_plans.active')
+                - else
+                  %span.badge.badge-skipped
+                    = t('admin2.monthly_plans.inactive')
+              %td.table-actions
+                = link_to t('admin2.monthly_plans.edit'),
+                          edit_admin2_payment_system_monthly_plan_path(plan),
+                          class: %w[btn btn-sm]
+                = button_to t('admin2.monthly_plans.toggle'),
+                            toggle_active_admin2_payment_system_monthly_plan_path(plan),
+                            method: :patch,
+                            class: %w[btn btn-sm]
+                - unless plan.stripe_price_id.present?
+                  = button_to t('admin2.monthly_plans.create_on_stripe'),
+                              create_on_stripe_admin2_payment_system_monthly_plan_path(plan),
+                              method: :post,
+                              class: %w[btn btn-sm]
+
+  %section.content-card-section
+    %h2= t('admin2.monthly_plans.new_header')
+    %p.ingress= t('admin2.monthly_plans.new_text')
+    - form_locals = { plan: @plan, form_url: admin2_payment_system_monthly_plans_path, form_method: :post }
+    = render partial: 'admin2/payment_system/monthly_plans/form', locals: form_locals

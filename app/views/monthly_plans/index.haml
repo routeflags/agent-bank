@@ -1,0 +1,69 @@
+- content_for :title_header do
+  %h1= t('monthly_plans.title')
+
+.container.monthly-plans-page
+  - if @checkout_result == 'success'
+    .alert.alert-success{role: 'status'}
+      = t('monthly_plans.checkout_success')
+  - elsif @checkout_result == 'cancel'
+    .alert.alert-secondary{role: 'status'}
+      = t('monthly_plans.checkout_cancel')
+
+  - if @subscription.present?
+    %section.card.mb-4
+      .card-body
+        %h2.h5.card-title= t('monthly_plans.current_heading')
+        %dl.row.mb-3
+          %dt.col-sm-4= t('monthly_plans.plan_label')
+          %dd.col-sm-8
+            = @subscription.monthly_plan&.name || t('monthly_plans.unknown_plan')
+          %dt.col-sm-4= t('monthly_plans.status_label')
+          %dd.col-sm-8= monthly_plan_status_label(@subscription)
+          - if @subscription.current_period_end.present?
+            %dt.col-sm-4= t('monthly_plans.next_renewal_label')
+            %dd.col-sm-8
+              = @subscription.current_period_end.strftime('%Y/%m/%d')
+        - if @subscription.cancel_at_period_end?
+          %p.text-muted
+            = t('monthly_plans.cancel_scheduled')
+          = button_to t('monthly_plans.resume'),
+                      resume_monthly_plan_subscription_path,
+                      method: :post, class: %w[btn btn-outline-primary]
+        - else
+          = button_to t('monthly_plans.cancel'),
+                      cancel_monthly_plan_subscription_path,
+                      method: :post, class: %w[btn btn-outline-secondary]
+          %p.text-muted.mt-2= t('monthly_plans.cancel_note')
+
+  %section
+    %h2.h5= t('monthly_plans.plans_heading')
+    - unless @checkout_enabled
+      .alert.alert-warning{role: 'status'}
+        = t('monthly_plans.stripe_unavailable')
+
+    - if @plans.empty?
+      %p= t('monthly_plans.empty')
+    - else
+      .row
+        - @plans.each do |plan|
+          .col-md-4.mb-3
+            .card.h-100
+              .card-body.d-flex.flex-column
+                %h3.h6.card-title= plan.name
+                - if plan.description.present?
+                  %p.card-text= plan.description
+                %p.card-text.mb-1
+                  = t('monthly_plans.price', price: money_label(plan.price_cents))
+                %p.card-text
+                  = t('monthly_plans.credit',
+                      credit: money_label(plan.monthly_credit_cents),
+                      rate: plan.credit_rate_percent)
+                .mt-auto
+                  - if @subscription.present?
+                    %span.text-muted= t('monthly_plans.already_subscribed')
+                  - elsif @checkout_enabled && plan.subscribable?
+                    = button_to t('monthly_plans.subscribe'),
+                                subscribe_monthly_plan_path(plan),
+                                method: :post, class: %w[btn btn-primary]
+                  - else
+                    %span.text-muted= t('monthly_plans.plan_unavailable')

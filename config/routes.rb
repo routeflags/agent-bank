@@ -399,6 +399,13 @@ Rails.application.routes.draw do
       end
 
       namespace :payment_system, path: 'payment-system' do
+        # 月額プランの管理（Issue #179）。Stripe の Product / Price と対応する。
+        resources :monthly_plans, path: 'monthly-plans' do
+          member do
+            post :create_on_stripe
+            patch :toggle_active
+          end
+        end
         resources :stripe, param: :payment_gateway do
           collection do
             patch :update_stripe_keys
@@ -653,6 +660,20 @@ Rails.application.routes.draw do
 
       # List few specific routes here for Devise to understand those
       get "/signup" => "people#new", :as => :sign_up
+
+      # 月額プラン（Issue #179）。
+      #
+      # パスをハイフン入り（`/monthly-plans`）にしているのは、直後の
+      # `resources :people, param: :username, path: ""` の username 制約
+      # （`/[_a-z0-9]{3,20}/`）と衝突させないため。`/plans` は username として
+      # 解釈され、people#show に吸われる。
+      get "/monthly-plans" => "monthly_plans#index", :as => :monthly_plans
+      post "/monthly-plans/:id/subscribe" => "monthly_plans#subscribe",
+           :as => :subscribe_monthly_plan
+      post "/monthly-plans/subscription/cancel" => "monthly_plans#cancel",
+           :as => :cancel_monthly_plan_subscription
+      post "/monthly-plans/subscription/resume" => "monthly_plans#resume",
+           :as => :resume_monthly_plan_subscription
 
       resources :people, param: :username, path: "", only: :show, constraints: { username: /[_a-z0-9]{3,20}/ }
 

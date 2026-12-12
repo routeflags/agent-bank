@@ -1255,6 +1255,27 @@ CREATE TABLE `messages` (
   KEY `index_messages_on_sender_id` (`sender_id`)
 ) ENGINE=InnoDB AUTO_INCREMENT=4 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_uca1400_ai_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `monthly_plans`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `monthly_plans` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `community_id` int(11) NOT NULL,
+  `name` varchar(255) NOT NULL,
+  `description` text DEFAULT NULL,
+  `price_cents` bigint(20) NOT NULL,
+  `credit_rate_percent` int(11) NOT NULL DEFAULT 100,
+  `stripe_product_id` varchar(255) DEFAULT NULL,
+  `stripe_price_id` varchar(255) DEFAULT NULL,
+  `active` tinyint(1) NOT NULL DEFAULT 1,
+  `position` int(11) NOT NULL DEFAULT 0,
+  `created_at` datetime(6) NOT NULL,
+  `updated_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `index_monthly_plans_on_community_id_and_name` (`community_id`,`name`),
+  KEY `index_monthly_plans_on_community_id_and_active_and_position` (`community_id`,`active`,`position`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `order_permissions`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -1884,7 +1905,7 @@ DROP TABLE IF EXISTS `user_plan_subscriptions`;
 CREATE TABLE `user_plan_subscriptions` (
   `id` bigint(20) NOT NULL AUTO_INCREMENT,
   `person_id` varchar(22) NOT NULL,
-  `listing_id` int(11) NOT NULL,
+  `listing_id` int(11) DEFAULT NULL,
   `billing_model` varchar(255) NOT NULL,
   `status` varchar(255) NOT NULL DEFAULT 'active',
   `current_period_start` datetime DEFAULT NULL,
@@ -1895,12 +1916,22 @@ CREATE TABLE `user_plan_subscriptions` (
   `created_at` datetime(6) NOT NULL,
   `updated_at` datetime(6) NOT NULL,
   `freemius_subscription_id` varchar(255) DEFAULT NULL,
+  `monthly_plan_id` bigint(20) DEFAULT NULL,
+  `credit_rate_percent` int(11) DEFAULT NULL,
+  `stripe_customer_id` varchar(255) DEFAULT NULL,
+  `past_due_since` datetime(6) DEFAULT NULL,
+  `canceled_at` datetime(6) DEFAULT NULL,
+  `cancel_reason` varchar(255) DEFAULT NULL,
   PRIMARY KEY (`id`),
+  UNIQUE KEY `index_user_plan_subscriptions_on_stripe_subscription_id` (`stripe_subscription_id`),
   KEY `index_user_plan_subscriptions_on_status` (`status`),
-  KEY `index_user_plan_subscriptions_on_stripe_subscription_id` (`stripe_subscription_id`),
   KEY `index_user_plan_subscriptions_on_person_id_and_status` (`person_id`,`status`),
   KEY `index_user_plan_subscriptions_on_listing_id_and_person_id` (`listing_id`,`person_id`),
   KEY `index_user_plan_subscriptions_on_freemius_subscription_id` (`freemius_subscription_id`),
+  KEY `index_user_plan_subscriptions_on_monthly_plan_id` (`monthly_plan_id`),
+  KEY `index_user_plan_subscriptions_on_stripe_customer_id` (`stripe_customer_id`),
+  KEY `index_user_plan_subscriptions_on_past_due_since` (`past_due_since`),
+  CONSTRAINT `fk_rails_17c7e3eba0` FOREIGN KEY (`monthly_plan_id`) REFERENCES `monthly_plans` (`id`),
   CONSTRAINT `fk_rails_d8c9463137` FOREIGN KEY (`listing_id`) REFERENCES `listings` (`id`)
 ) ENGINE=InnoDB AUTO_INCREMENT=10 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_uca1400_ai_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -1958,6 +1989,8 @@ CREATE TABLE `wallets` (
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
 INSERT INTO `schema_migrations` (version) VALUES
+('20261213010100'),
+('20261213010000'),
 ('20261213000100'),
 ('20261213000000'),
 ('20261212000000'),

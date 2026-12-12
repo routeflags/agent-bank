@@ -96,6 +96,7 @@ en:
         stripe: Stripe settings
         paypal: PayPal settings
         transaction_size: Minimum listing price
+        monthly_plans: Monthly plans
       emails:
         email_users: Compose email
         automatic_newsletter: Automatic newsletter
@@ -827,6 +828,41 @@ en:
       date_sent: Sent
       used_no: 'No'
       used_yes: 'Yes'
+    # Monthly plans (Issue #179)
+    monthly_plans:
+      info_header: Monthly plans
+      info_text: A monthly plan tops up your wallet with credits every month. Subscribers can use any persona. Stripe products and prices can be created from this page; if your restricted key (rk_live_) lacks permission, paste an existing Price ID instead.
+      new_header: Add a plan
+      new_text: Price and credit rate are managed here. If you recreate the Stripe price, update the Price ID too.
+      name: Plan name
+      description: Description
+      price_cents: Monthly price (JPY)
+      credit_rate_percent: Credit rate (%)
+      credit_preview: Monthly credits
+      stripe_product_id: Stripe Product ID
+      stripe_price_id: Stripe Price ID
+      position: Position
+      active: Active (accept new subscribers)
+      status: Status
+      inactive: Stopped
+      actions: Actions
+      rate_value: "%{rate}%%"
+      price_hint: Enter an integer between 50 and 100,000 JPY.
+      credit_rate_hint: 100 credits the same amount, 110 credits 10%% extra every month. Credits = amount paid x rate (rounded down).
+      stripe_hint: You can leave it empty and use "Create on Stripe" to fill it in.
+      stripe_unconfigured: Stripe is not configured. You can still publish the plan by entering a Price ID manually.
+      stripe_created: Created the product and price on Stripe
+      stripe_failed: "Could not create it on Stripe (enter a Price ID manually): %{message}"
+      created: Plan created
+      updated: Plan updated
+      toggled: "Toggled whether %{name} accepts new subscribers"
+      toggle: Toggle
+      edit: Edit
+      edit_header: "Edit plan: %{name}"
+      back_to_list: Back to the list
+      create_on_stripe: Create on Stripe
+      not_created: Not created
+      empty: No monthly plans yet.
     # MCP personal access tokens list / revocation (Issue #147)
     api_tokens:
       member: Member

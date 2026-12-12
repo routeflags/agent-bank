@@ -1,0 +1,14 @@
+- content_for :title do
+  = t('admin2.sidebar.payment_system.monthly_plans')
+
+.content-card-header
+  %h1.content-card-header-title
+    = t('admin2.monthly_plans.edit_header', name: @plan.name)
+
+.content-card-section-container
+  %section.content-card-section
+    - form_locals = { plan: @plan, form_url: admin2_payment_system_monthly_plan_path(@plan), form_method: :patch }
+    = render partial: 'admin2/payment_system/monthly_plans/form', locals: form_locals
+    %p
+      = link_to t('admin2.monthly_plans.back_to_list'),
+                admin2_payment_system_monthly_plans_path

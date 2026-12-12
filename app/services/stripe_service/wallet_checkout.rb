@@ -47,8 +47,7 @@ module StripeService
       #
       # @return [Boolean]
       def configured?(community)
-        settings = StripeService::API::StripeAPIWrapper.payment_settings_for(community)
-        settings.present? && settings.active? && settings.api_private_key.present?
+        StripeService::API::StripeAPIWrapper.payment_enabled?(community)
       end
     end
 
