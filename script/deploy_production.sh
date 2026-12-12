@@ -59,12 +59,18 @@ cd "$REMOTE_DIR"
 # worker は web と同じ Dockerfile だが別イメージとしてタグ付けされる。
 # web だけを build すると worker が旧コードのまま稼働し続けるため、両方 build する。
 sudo_run docker compose -f "$COMPOSE_FILE" build web worker
-sudo_run docker compose -f "$COMPOSE_FILE" up -d
+# `up -d` は `depends_on: condition: service_healthy` を満たすまで待つ。web の
+# 起動（マイグレーション + Passenger）が長引くと healthcheck の retries を使い
+# 切って unhealthy と判定され、ここで異常終了して caddy が起動しないまま
+# デプロイが途中で止まる。そのため失敗しても続行し、次のフェーズで
+# healthy を待ってから全サービスを起動し直す。
+sudo_run docker compose -f "$COMPOSE_FILE" up -d \
+  || echo "note: up -d が依存関係のヘルス待ちで失敗しました（web の起動待ち）。healthcheck フェーズで再試行します。"
 # Caddyfile は単一ファイルの bind mount なので、ホスト側のファイルを差し替えても
 # `up -d` では再作成されず、コンテナが古い inode を掴んだまま残る（Issue #181）。
 # 毎回 caddy だけ再作成し、ディスクの設定とランタイムを一致させる。
 # 証明書は caddy_data ボリュームにあるため再取得は発生しない。
-sudo_run docker compose -f "$COMPOSE_FILE" up -d --force-recreate caddy
+sudo_run docker compose -f "$COMPOSE_FILE" up -d --force-recreate caddy || true
 REMOTE
 
 echo "==> 3/4 healthcheck 待ち"
@@ -78,7 +84,12 @@ cd "$REMOTE_DIR"
 for i in $(seq 1 60); do
   status=$(sudo_run docker compose -f "$COMPOSE_FILE" ps --format '{{.Service}} {{.Health}}' 2>/dev/null | grep '^web ' || true)
   case "$status" in
-    "web healthy") echo "web: healthy"; exit 0 ;;
+    "web healthy")
+      echo "web: healthy"
+      # 2/4 で依存関係のヘルス待ちにより起動できなかったサービス（caddy 等）を
+      # ここで起動する。既に起動済みのサービスには影響しない。
+      sudo_run docker compose -f "$COMPOSE_FILE" up -d
+      exit 0 ;;
   esac
   sleep 10
 done
