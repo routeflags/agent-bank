@@ -80,6 +80,7 @@
     "sass": "^1.109.0",
     "sass-loader": "^17.1.1",
     "style-loader": "^4.0.0",
+    "terser-webpack-plugin": "^5.6.1",
     "transit-js": "0.8.846",
     "url-loader": "^4.1.1",
     "webpack": "^5.113.0",
@@ -108,7 +109,8 @@
     "react-form": {
       "react": "$react",
       "react-dom": "$react-dom"
-    },    "r-dom": {
+    },
+    "r-dom": {
       "react": "$react"
     }
   },
