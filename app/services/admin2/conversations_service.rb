@@ -11,7 +11,9 @@ class Admin2::ConversationsService
   def conversations
     @conversations ||= filtered_scope
       .order("#{simple_sort_column(params[:sort])} #{sort_direction}")
-      .paginate(page: params[:page], per_page: params[:per_page] || PER_PAGE)
+      .paginate(page: params[:page],
+                # 利用者指定の per_page は上限付きで受ける（Issue #167）
+                per_page: ParamUtils.per_page(params[:per_page], default: PER_PAGE))
   end
 
   def conversation

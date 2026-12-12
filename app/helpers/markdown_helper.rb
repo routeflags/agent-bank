@@ -11,7 +11,12 @@ module MarkdownHelper
         filter_html: true,
         hard_wrap: true,
         no_images: true,
-        no_styles: true
+        no_styles: true,
+        # リンクは安全なスキーム（http / https / mailto / 相対パス）だけを出す。
+        # `[x](javascript:...)` のようなリンクはリンク自体を生成せず、本文の
+        # テキストとして残す。ランディングページ側
+        # （CustomLandingPage::MarkdownHelper）と同じ方針（Issue #161）。
+        safe_links_only: true
       ),
       strikethrough: true,
       underline: true,

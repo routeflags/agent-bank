@@ -7,6 +7,10 @@ class TestimonialsController < ApplicationController
   before_action :ensure_authorized_to_give_feedback, :except => :index
   before_action :ensure_feedback_not_given, :except => :index
 
+  # 一度に出すフィードバックの既定件数（"すべて表示" ボタンはこれを大きな値で
+  # 上書きしてくる。上限は `ParamUtils::MAX_PER_PAGE`）。
+  PER_PAGE = 30
+
   # Skip auth token check as current jQuery doesn't provide it automatically
   skip_before_action :verify_authenticity_token, :only => [:skip]
 
@@ -15,9 +19,10 @@ class TestimonialsController < ApplicationController
     target_user = Person.find_by!(username: username, community_id: @current_community.id)
 
     if request.xhr?
-      @testimonials = target_user.received_testimonials.by_community(@current_community).paginate(:per_page => params[:per_page], :page => params[:page])
-      limit = params[:per_page].to_i
-      render :partial => "people/testimonials", :locals => {:received_testimonials => @testimonials, :limit => limit}
+      # 利用者指定の per_page は上限付きで受ける（Issue #161）
+      @testimonials = target_user.received_testimonials.by_community(@current_community).paginate(:per_page => ParamUtils.per_page(params[:per_page], default: PER_PAGE), :page => params[:page])
+      # 表示件数は paginate が実際に使った件数（上限適用後）に合わせる
+      render :partial => "people/testimonials", :locals => {:received_testimonials => @testimonials, :limit => @testimonials.per_page}
     else
       redirect_to person_path(target_user)
     end
