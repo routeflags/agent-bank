@@ -191,8 +191,11 @@ module ApplicationHelper
     controller.class.name.split("::").first=="Admin2"
   end
 
+  # `request.original_url` はリクエストのパス・クエリをそのまま含むため、
+  # 属性値に埋め込む前にエスケープする（`"` で属性を抜けられる／Issue #157）。
+  # 現時点で呼び出し元は無いが、将来使うときの sink を残さない。
   def facebook_like(recommend = false)
-    "<div class=\"fb-like\" data-href=\"#{request.original_url}\" style=\"width:250px; #{recommend ? '' : 'margin-left: -7px;'} \" data-layout=\"button_count\" data-width=\"200\" #{recommend ? 'data-action="recommend"' : ''}></div>".html_safe
+    "<div class=\"fb-like\" data-href=\"#{ERB::Util.html_escape(request.original_url)}\" style=\"width:250px; #{recommend ? '' : 'margin-left: -7px;'} \" data-layout=\"button_count\" data-width=\"200\" #{recommend ? 'data-action="recommend"' : ''}></div>".html_safe
   end
 
   def self.random_sting(length = 6)

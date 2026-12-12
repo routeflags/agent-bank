@@ -385,8 +385,15 @@ class Person < ApplicationRecord
     end
   end
 
+  # プロバイダー（OmniAuth）が返す画像 URL からアバターを取り込む。
+  #
+  # URL の検証（スキームと解決先の公開性）は `RemoteImageFetcher` が行う。
+  # 以前は `URI.open(url)` にそのまま渡しており、`file://` や内部アドレスも
+  # 開けた（Issue #157）。
   def picture_from_url(url)
-    self.image = URI.open(url) # rubocop:disable Security/Open
+    return false if url.blank?
+
+    self.image = RemoteImageFetcher.open(url)
     self.save
   end
 

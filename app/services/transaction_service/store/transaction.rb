@@ -124,7 +124,7 @@ module TransactionService::Store::Transaction
     tx_model
       .conversation
       .participations
-      .where("person_id != '#{person_id}'")
+      .where.not(person_id: person_id)
       .update_all(is_read: false)
   end
 
