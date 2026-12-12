@@ -52,22 +52,22 @@ class UsageRecord < ApplicationRecord
     self.cost_cents = calculate_cost_cents
   end
 
-  # Convert ai_model cost_per_1k rates into a cent value.
-  # Uses BigDecimal to avoid floating-point precision issues with monetary values.
+  # 原価（`ai_model` の 1,000 トークン単価から USD セントで計算）。
   #
   # Issue #94 で `cost_cents` は decimal(14,2) になったが、ここだけ `to_i`
   # のままだと 1 回 1 セント未満の原価がすべて 0 に潰れ、原価の積み上げ
   # （逆ザヤ監視・#122）ができなくなる。小数 2 桁で四捨五入する。
+  #
+  # 式は `AiModel#cost_cents` に置き、突合・原価分析（#122 / #188）と同じもの
+  # を使う。単価未設定（nil）は 0 として保存する。
   #
   # 単位は USD セント（`currency` の既定は USD）。利用者への請求額
   # `charge_cents` は円建てなので、突合するときは為替を挟むこと。
   #
   # @return [BigDecimal] cost in US cents（小数 2 桁）
   def calculate_cost_cents
-    return BigDecimal("0") unless ai_model&.cost_per_1k_input && ai_model.cost_per_1k_output
+    return BigDecimal("0") unless ai_model
 
-    input_cost  = BigDecimal(input_tokens.to_s) / 1000 * BigDecimal(ai_model.cost_per_1k_input.to_s)
-    output_cost = BigDecimal(output_tokens.to_s) / 1000 * BigDecimal(ai_model.cost_per_1k_output.to_s)
-    ((input_cost + output_cost) * 100).round(2)
+    ai_model.cost_cents(input_tokens, output_tokens) || BigDecimal("0")
   end
 end
