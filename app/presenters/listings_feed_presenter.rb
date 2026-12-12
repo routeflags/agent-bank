@@ -18,8 +18,8 @@ class ListingsFeedPresenter
   end
 
   def search_listings(community, params)
-    page =  params[:page] || 1
-    # 利用者指定の per_page は上限付きで受ける（Issue #161）
+    # 利用者指定の per_page / page は上限付きで受ける（Issue #161 / #187）
+    page = ParamUtils.page_number(params[:page])
     per_page = ParamUtils.per_page(params[:per_page], default: 50)
 
     raise_errors = Rails.env.development?

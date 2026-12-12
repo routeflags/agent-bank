@@ -16,7 +16,7 @@ module Admin2::Users
       @tokens = community_tokens
                 .includes(:person)
                 .order(created_at: :desc)
-                .paginate(page: params[:page], per_page: PER_PAGE)
+                .paginate(page: ParamUtils.page_number(params[:page]), per_page: PER_PAGE)
     end
 
     # POST /admin/users/api-tokens/:id/revoke

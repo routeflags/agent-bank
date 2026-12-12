@@ -8,7 +8,7 @@ class Admin2::InvitationsService
 
   def invitations
     @invitations ||= resource_scope.order(Arel.sql("#{sort_column} #{sort_direction}"))
-                                   .paginate(page: params[:page], per_page: 100)
+                                   .paginate(page: ParamUtils.page_number(params[:page]), per_page: 100)
   end
 
   private
@@ -17,6 +17,8 @@ class Admin2::InvitationsService
     community.invitations.exist.joins(:inviter).includes(:inviter)
   end
 
+  # 並び順の whitelist。未知の `?sort=` は既定（招待の作成日時）に落とす
+  # （Issue #187）。
   def sort_column
     case params[:sort]
     when 'sent_by'
@@ -25,7 +27,7 @@ class Admin2::InvitationsService
       'invitations.email'
     when 'used'
       'invitations.usages_left'
-    when 'started', nil
+    else
       'invitations.created_at'
     end
   end

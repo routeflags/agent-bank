@@ -1,8 +1,9 @@
 class ListingsPersonPresenter
   # プロフィールの出品一覧は「その人の出品を全部出す」のが仕様なので、既定値を
   # 大きく取る。利用者指定の `?per_page=` でこれを超えさせないよう、上限も同じ
-  # 値を渡す（`ParamUtils::MAX_PER_PAGE` より大きいのはこの画面だけ）。
-  PER_PAGE = 10000
+  # 値を渡す。この値は検索レイヤーの上限（`ParamUtils::MAX_SEARCH_PER_PAGE`）
+  # と揃えてあり、ここが検索レイヤーに渡せる最大件数になる。
+  PER_PAGE = ParamUtils::MAX_SEARCH_PER_PAGE
 
   attr_accessor :listings, :person, :per_page
   def initialize(community, current_user, username, params)

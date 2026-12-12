@@ -34,4 +34,24 @@ describe TestimonialsController, type: :controller do
 
     expect(assigns(:testimonials).per_page).to eq(200)
   end
+
+  # Issue #187: ページ番号も上限付きで受ける（上限超過は 404 にせず、上限の
+  # ページに丸める）。
+  it "page=100000 でも 200 を返し、上限のページに丸める" do
+    get_index(page: "100000")
+
+    expect(response.status).to eq(200)
+    expect(assigns(:testimonials).current_page).to eq(ParamUtils::MAX_PAGE)
+  end
+
+  it "page が 0 以下・数値でないときは 1 ページ目" do
+    get_index(page: "0")
+    expect(assigns(:testimonials).current_page).to eq(1)
+
+    get_index(page: "-2")
+    expect(assigns(:testimonials).current_page).to eq(1)
+
+    get_index(page: "abc")
+    expect(assigns(:testimonials).current_page).to eq(1)
+  end
 end

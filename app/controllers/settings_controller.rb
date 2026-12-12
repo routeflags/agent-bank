@@ -76,7 +76,7 @@ class SettingsController < ApplicationController
                                        .where.not(person_id: @target_user.id)
                                        .includes(:listing, :person, :chat_messages)
                                        .order(created_at: :desc)
-                                       .paginate(page: params[:page], per_page: 20)
+                                       .paginate(page: ParamUtils.page_number(params[:page]), per_page: 20)
   end
 
   # MCP 接続（Issue #146）。

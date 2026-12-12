@@ -9,7 +9,7 @@ class Admin::TestimonialsService
   def transactions
     @transactions ||= filtered_scope
       .order("#{sort_column} #{sort_direction}")
-      .paginate(page: params[:page], per_page: 30)
+      .paginate(page: ParamUtils.page_number(params[:page]), per_page: 30)
   end
 
   def testimonials
@@ -149,11 +149,10 @@ class Admin::TestimonialsService
     scope.merge(status_scope)
   end
 
+  # 並び順は取引の作成日時だけ。`?sort=` は 'started' だけを受け付けるが、未知の
+  # 値でも `ORDER BY` が壊れないよう常に同じカラムを返す（Issue #187）。
   def sort_column
-    case params[:sort]
-    when 'started', nil
-      'transactions.created_at'
-    end
+    'transactions.created_at'
   end
 
   def sort_direction
