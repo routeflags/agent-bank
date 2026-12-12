@@ -1,7 +1,11 @@
 ---
-# UFW と SSH。jimlux の roles/security（firewalld + fail2ban + SSH 硬化）の
-# うち、本番の実態にあるものだけを Ubuntu 向けに置き換えたもの。
-# fail2ban は実態に無いので入れない（README「未対応事項」）。
+# UFW と SSH と fail2ban。jimlux の roles/security（firewalld + fail2ban + SSH 硬化）
+# のうち、本番の実態にあるもの（UFW / SSH）と、Issue #182 で足すもの
+# （fail2ban）を Ubuntu 向けに置き換えたもの。
+#
+# import_tasks（静的）を使う理由: タグは動的 include の先まで継承されない。
+# tags を付けた import_tasks なら `--tags fail2ban` でここだけを流せる
+# （site.yml のロールタグ security と合わせて、両方の指定で実行される）。
 
 - name: ファイアウォール（UFW）
   ansible.builtin.import_tasks: firewall.yml
@@ -11,3 +15,7 @@
 
 - name: SSH の明示化
   ansible.builtin.import_tasks: ssh.yml
+
+- name: fail2ban（SSH の反復試行を遮断する）
+  ansible.builtin.import_tasks: fail2ban.yml
+  tags: [fail2ban]

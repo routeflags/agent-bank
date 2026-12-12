@@ -54,6 +54,13 @@ ufw_allowed_ports:
 # 追加で開けたいポートがあればここに足す（例: 3307 トンネル用など。通常は空）。
 ufw_extra_ports: []
 
+# --- fail2ban（Issue #182 / roles/security） ---
+# BAN しない IP。運用元の固定 IP・VPN の出口などをリストで列挙する。
+# 既定は空（= すべての送信元が対象）。自分が BAN されたらここに足す。
+# 例: ["203.0.113.5", "2001:db8::/32"]
+# 値の扱い（join で 1 行にする）と初期値は roles/security/defaults/main.yml。
+fail2ban_ignoreip: []
+
 # --- アプリ反映（app.yml） ---
 # web イメージを再ビルドするか（コード変更を反映する場合は true）。
 app_build: true
