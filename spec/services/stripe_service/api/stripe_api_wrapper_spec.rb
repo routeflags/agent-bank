@@ -39,6 +39,66 @@ RSpec.describe StripeService::API::StripeAPIWrapper do
     end
   end
 
+  # Issue #153: EMV 3-D セキュア（3DS2）の要求方針を、決済経路ごとに
+  # 明示的に渡すことを固定する（Stripe の既定に依存しない）。
+  describe "3DS の要求方針（Issue #153）" do
+    let(:expected_options) { { card: { request_three_d_secure: "automatic" } } }
+
+    it "認証方針は automatic（カード会社の要求時だけチャレンジ）" do
+      expect(described_class::REQUEST_THREE_D_SECURE).to eq("automatic")
+      expect(described_class.three_d_secure_payment_method_options).to eq(expected_options)
+    end
+
+    it "オーソリの PaymentIntent に payment_method_options を渡す" do
+      expect(Stripe::PaymentIntent).to receive(:create)
+        .with(hash_including(
+                capture_method: "manual",
+                confirm: true,
+                payment_method_options: expected_options
+              ))
+        .and_return(double(id: "pi_153", status: "requires_action"))
+
+      described_class.create_payment_intent(
+        community: 1,
+        seller_account_id: "acct_seller",
+        payment_method_id: "pm_153",
+        amount: 1_000,
+        currency: "jpy",
+        fee: 100,
+        description: "Payment 153",
+        metadata: { sharetribe_transaction_id: 153 }
+      )
+    end
+
+    it "ウォレットチャージの Checkout に payment_method_options を渡す" do
+      expect(Stripe::Checkout::Session).to receive(:create)
+        .with(hash_including(mode: "payment", payment_method_options: expected_options), anything)
+        .and_return(double(id: "cs_153", url: "https://checkout.stripe.com/cs_153"))
+
+      described_class.create_checkout_session(
+        community: 1,
+        amount_cents: 500,
+        currency: "JPY",
+        success_url: "https://example.com/s",
+        cancel_url: "https://example.com/c"
+      )
+    end
+
+    it "月額プランの Checkout（初回請求）にも payment_method_options を渡す" do
+      expect(Stripe::Checkout::Session).to receive(:create)
+        .with(hash_including(mode: "subscription", payment_method_options: expected_options), anything)
+        .and_return(double(id: "cs_sub_153", url: "https://checkout.stripe.com/cs_sub_153"))
+
+      described_class.create_subscription_checkout_session(
+        community: 1,
+        price_id: "price_153",
+        success_url: "https://example.com/s",
+        cancel_url: "https://example.com/c",
+        metadata: { source: "monthly_plan" }
+      )
+    end
+  end
+
   describe ".with_stripe_payment_config" do
     before do
       # この describe では実物の実装を検証する。

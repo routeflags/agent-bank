@@ -51,7 +51,8 @@ RSpec.describe StripeService::WebhookHandler, "monthly plan" do
   end
 
   def invoice_object(id: "in_evt_1", amount_paid: 1_000, currency: "jpy",
-                     subscription_id: "sub_evt_1", nested: false)
+                     subscription_id: "sub_evt_1", nested: false,
+                     amount_due: nil, hosted_invoice_url: nil)
     payload = {
       id: id,
       object: "invoice",
@@ -62,6 +63,8 @@ RSpec.describe StripeService::WebhookHandler, "monthly plan" do
         data: [{ period: { start: 1.month.ago.to_i, end: 1.month.from_now.to_i } }]
       }
     }
+    payload[:amount_due] = amount_due if amount_due
+    payload[:hosted_invoice_url] = hosted_invoice_url if hosted_invoice_url
     if nested
       payload[:parent] = { subscription_details: { subscription: subscription_id } }
     else
@@ -201,5 +204,81 @@ RSpec.describe StripeService::WebhookHandler, "monthly plan" do
     )
 
     expect(result).to eq(:ignored)
+  end
+
+  # Issue #153: 更新課金で 3DS（SCA）の追加認証が要求された場合。
+  # 「支払えなかった」ではなく「本人の認証待ち」なので、状態は変えず
+  # （付与もしない）、認証用 URL をメールで案内する。
+  describe "invoice.payment_action_required" do
+    let(:pay_url) { "https://pay.stripe.com/invoice/acct_1/in_3ds" }
+
+    def action_required(id: "evt_3ds", subscription_id: "sub_3ds",
+                        invoice_id: "in_3ds", **overrides)
+      event(
+        id: id,
+        type: "invoice.payment_action_required",
+        object: invoice_object(id: invoice_id, subscription_id: subscription_id,
+                               amount_due: 1_000, hosted_invoice_url: pay_url,
+                               **overrides)
+      )
+    end
+
+    before do
+      FactoryBot.create(:monthly_plan_subscription, person: person,
+                                                    monthly_plan: plan,
+                                                    stripe_subscription_id: "sub_3ds")
+      ActionMailer::Base.deliveries.clear
+    end
+
+    it "状態を変えず・付与せず、認証 URL を案内する" do
+      result = described_class.handle(action_required)
+
+      expect(result).to eq(:processed)
+      expect(UserPlanSubscription.sole.reload.status).to eq("active")
+      expect(wallet).to be_nil
+      expect(ActionMailer::Base.deliveries.size).to eq(1)
+
+      mail = ActionMailer::Base.deliveries.last
+      expect(mail.to).to include(person.primary_email.address)
+      expect(mail.body.encoded).to include(pay_url)
+      expect(mail.html_part.body.to_s).to include(pay_url)
+    end
+
+    it "認証が完了しなければ既存の past_due → ダニングに乗る" do
+      described_class.handle(action_required)
+      described_class.handle(
+        event(id: "evt_3ds_failed", type: "invoice.payment_failed",
+              object: invoice_object(id: "in_3ds", subscription_id: "sub_3ds"))
+      )
+
+      expect(UserPlanSubscription.sole.reload.status).to eq("past_due")
+    end
+
+    it "別機能の請求（metadata が無い）はメールを送らない" do
+      result = described_class.handle(action_required(subscription_id: "sub_other"))
+
+      expect(result).to eq(:ignored)
+      expect(ActionMailer::Base.deliveries).to be_empty
+    end
+
+    it "コネクテッドアカウントの請求は無視する" do
+      connected = event(id: "evt_3ds_connected",
+                        type: "invoice.payment_action_required",
+                        account: "acct_seller",
+                        object: invoice_object(id: "in_3ds",
+                                               subscription_id: "sub_3ds",
+                                               hosted_invoice_url: pay_url))
+
+      expect(described_class.handle(connected)).to eq(:ignored)
+      expect(ActionMailer::Base.deliveries).to be_empty
+    end
+
+    it "メール送信が失敗しても webhook は成功する（状態は変えない）" do
+      allow(MonthlyPlanMailer).to receive(:payment_action_required)
+        .and_raise(StandardError, "smtp down")
+
+      expect(described_class.handle(action_required)).to eq(:processed)
+      expect(UserPlanSubscription.sole.reload.status).to eq("active")
+    end
   end
 end

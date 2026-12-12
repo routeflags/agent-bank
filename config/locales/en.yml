@@ -926,6 +926,8 @@ en:
         Stripe payment. Please, try again.
       card_declined: Your card was declined
       expired_card: The payment failed because this card has expired
+      authentication_failed: We could not complete the cardholder authentication
+        (3D Secure). Please try another card, or try again later.
   error_pages:
     back_to_kassi_front_page: Back to the front page
     error_404:
@@ -3186,6 +3188,16 @@ en:
       paused: Paused
       canceled: Cancelled
     mailer:
+      payment_action_required:
+        subject: Your cardholder authentication is needed for your monthly plan
+        greeting: "Hi %{name},"
+        body: Your card issuer requires cardholder authentication (3D Secure) for
+          the %{amount} yen payment of the monthly plan \"%{plan}\".
+        action: Please complete the authentication from the link below. Once it is
+          done, the credits are added to your wallet.
+        deadline_note: If the authentication is not completed in time, the payment is
+          cancelled and the subscription may be stopped.
+        footer: "%{community}"
       canceled_after_failed_payment:
         subject: Your monthly plan was stopped because the payment could not be confirmed
         greeting: "Hi %{name},"

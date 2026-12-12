@@ -82,6 +82,7 @@ bin/rails 'lamprey:plans:seed_defaults[1]'   # community_id=1
 | `customer.subscription.deleted` | 解約（`canceled`） |
 | `invoice.paid` | **クレジット付与** |
 | `invoice.payment_succeeded` | 同上（旧 API 互換。冪等なので二重付与しない） |
+| `invoice.payment_action_required` | **3DS（SCA）の追加認証をメールで案内**（#153） |
 | `invoice.payment_failed` | `past_due` へ |
 
 **エンドポイントの API バージョンは固定してください**（推奨: `2024-06-20`）。
@@ -110,12 +111,35 @@ bin/rails 'lamprey:plans:seed_defaults[1]'   # community_id=1
 |---|---|
 | `customer.subscription.created`（active/trialing） | → active |
 | `invoice.paid` | past_due → active（付与あり） |
+| `invoice.payment_action_required` | **変えない**（認証待ち。付与なし。メールで案内） |
 | `invoice.payment_failed` | → past_due（付与なし、`past_due_since` 記録） |
 | `customer.subscription.updated` | Stripe の status に追従 |
 | `customer.subscription.deleted` | → canceled |
 | ダニング（3 日経過） | → canceled（`cancel_reason=dunning`） |
 
 `canceled` は終端。遅れて届いた `past_due` 等では巻き戻りません。
+
+### 7.1 更新課金で 3DS（SCA）の認証が要求されたとき（#153）
+
+Stripe が `invoice.payment_action_required` を送ってきたら、**停止も `past_due` も
+せず**、会員に認証 URL（`invoice.hosted_invoice_url`）をメールで案内します。
+
+```
+invoice.payment_action_required
+  └ 状態は active のまま（付与もしない）
+      └ MonthlyPlanMailer#payment_action_required（認証 URL を案内）
+認証完了 → invoice.paid → クレジット付与（past_due なら active に戻る）
+未認証のまま期限切れ → invoice.payment_failed → past_due → ダニング（3 日）
+```
+
+- 「支払えなかった」ではなく「本人の認証待ち」なので、即時に契約を止めない
+  （認証すれば済んだ契約を失わない）。
+- 最終的な停止は既存の `invoice.payment_failed` → ダニングに任せる（停止経路を
+  2 つに増やさない）。
+- メール送信に失敗しても Webhook は成功させる（状態を変えないため、通知 1 通の
+  損失で済む）。
+- 更新課金の 3DS は Stripe の既定（`automatic`）で動く。方針の全体は
+  `documents/guides/emv_3d_secure_stripe.md` を参照。
 
 ## 8. ダニング（支払い失敗 → 3 日で停止）
 

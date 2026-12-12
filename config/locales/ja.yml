@@ -758,6 +758,7 @@ ja:
       reject_authorization_error: Stripeの事前承認済み支払いを拒否しようとしてエラーが発生しました。もう一度お試しください。
       card_declined: あなたのカードは拒否されました。
       expired_card: このカードは有効期限が切れているため、支払いに失敗しました。
+      authentication_failed: カード会社の本人認証（3Dセキュア）を完了できませんでした。別のカードでお試しいただくか、しばらくしてからもう一度お試しください。
   error_pages:
     back_to_kassi_front_page: 前のページに戻る
     error_404:
@@ -2747,6 +2748,13 @@ ja:
       paused: 停止中
       canceled: 解約済み
     mailer:
+      payment_action_required:
+        subject: 月額プランのお支払いにお客様の認証が必要です
+        greeting: "%{name} 様"
+        body: 月額プラン「%{plan}」（%{amount} 円）のお支払いで、カード会社による本人認証（3Dセキュア）が必要になりました。
+        action: 次のリンクから認証を完了してください。認証が完了すると、クレジットがウォレットに補充されます。
+        deadline_note: 認証が完了しないまま期限を過ぎると、お支払いが取り消され、契約が停止することがあります。
+        footer: "%{community}"
       canceled_after_failed_payment:
         subject: 月額プランのお支払いが確認できないため停止しました
         greeting: "%{name} 様"

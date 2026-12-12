@@ -96,6 +96,16 @@ development 専用（擬似決済 `dev_pi_*` を確定する）。それ以外�
    - `account.updated` / `charge.dispute.*` / `charge.refunded`（既存）
 3. 署名シークレットを `STRIPE_WEBHOOK_SECRET` に設定する（カンマ区切りで複数可）。
 
+### 4.1.1 3DS（追加認証）の扱い（#153）
+
+Checkout Session には `payment_method_options[card][request_three_d_secure]` を
+`automatic`（カード会社・SCA エンジンが要求したときだけチャレンジ）で渡している。
+チャレンジは Checkout のホスト画面内で完結する。
+
+- チャレンジに失敗してもセッションは生きているため、**加算もしないし失敗も確定
+  させない**（再試行できる）。中断は `checkout.session.expired` で拾う。
+- 方針の全体と根拠は `documents/guides/emv_3d_secure_stripe.md`。
+
 ### 4.2 監視すべき状態
 
 ```sql

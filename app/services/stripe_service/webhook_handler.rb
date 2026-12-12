@@ -17,8 +17,10 @@ module StripeService
       customer.subscription.deleted
       customer.subscription.updated
       invoice.paid
+      invoice.payment_action_required
       invoice.payment_failed
       invoice.payment_succeeded
+      payment_intent.payment_failed
     ].freeze
 
     class << self
@@ -91,16 +93,23 @@ module StripeService
           sync_monthly_plan_subscription(object, canceled: true)
         when "invoice.paid", "invoice.payment_succeeded"
           credit_monthly_plan(object)
+        when "invoice.payment_action_required"
+          notify_monthly_plan_action_required(object)
         when "invoice.payment_failed"
           mark_monthly_plan_past_due(object)
+        when "payment_intent.payment_failed"
+          record_failed_payment_intent(object)
         end
       end
 
       # コネクテッドアカウント由来のイベントか。
+      #
+      # プラットフォーム（目的地）の PaymentIntent と、出品者アカウント側で
+      # 作られた PaymentIntent を取り違えないよう `payment_intent.` も含める。
       def connected_account_event?(event)
         return false if event["account"].blank?
 
-        prefixes = %w[checkout.session. invoice. customer.subscription.]
+        prefixes = %w[checkout.session. invoice. customer.subscription. payment_intent.]
         prefixes.any? { |prefix| event.type.to_s.start_with?(prefix) }
       end
 
@@ -299,6 +308,99 @@ module StripeService
           "invoice=#{invoice['id']}"
         )
         row
+      end
+
+      # 月額の更新課金で 3DS（SCA）の追加認証が要求された（Issue #153）。
+      #
+      # これは「支払えなかった」ではなく「本人の認証待ち」なので、past_due
+      # にも停止にもしない。代わりに認証用の URL をメールで案内する。
+      # 認証されないまま Stripe の期限が来れば `invoice.payment_failed` が
+      # 届き、既存の past_due → ダニング（3 日で停止）に自然に乗る。
+      #
+      # 付与も状態変更も行わないため、二重受信しても台帳は動かない。
+      def notify_monthly_plan_action_required(invoice)
+        return if invoice.nil?
+
+        row = StripeService::MonthlyPlanSync.from_invoice(invoice)
+        return :ignored if row.nil?
+
+        Rails.logger.warn(
+          "[StripeWebhook] monthly plan payment_action_required " \
+          "subscription=#{row.id} invoice=#{invoice['id']}"
+        )
+        deliver_action_required_mail(row, invoice)
+        row
+      end
+
+      # 認証 URL を案内するメールを送る。
+      #
+      # 通知の失敗で webhook を 500 にしない（Stripe の再送で他の処理が
+      # 二重に走るのを避ける）。このハンドラは状態を変えないので、メールが
+      # 送れなかった場合の損失は通知 1 通だけ。
+      def deliver_action_required_mail(row, invoice)
+        community = row.monthly_plan&.community || row.person.community
+        MonthlyPlanMailer
+          .payment_action_required(row.person, community, row, invoice)
+          .deliver_now
+      rescue StandardError => e
+        Rails.logger.error(
+          "[StripeWebhook] action required mail failed " \
+          "subscription=#{row.id}: #{e.class}: #{e.message}"
+        )
+      end
+
+      # 3DS チャレンジを含む決済が失敗した（Issue #153）。
+      #
+      # ブラウザ側の失敗通知（PreauthorizeTransactionsController#stripe_failed_intent）
+      # が届かなかった場合（ユーザーが認証画面を閉じた等）に、支払いを失敗と
+      # して記録し、14 分間 `payment_intent_requires_action` のまま残る取引を
+      # 終わらせる（TransactionPaymentIntentCancelJob が 15 分後に期限切れに
+      # するのを待たない）。
+      #
+      # ウォレットチャージ・月額プランの PaymentIntent は stripe_payments に
+      # 行を持たないため対象外。Checkout の画面では同じセッションで再試行
+      # できるので失敗を確定させない（中断は checkout.session.expired で扱う）。
+      def record_failed_payment_intent(intent)
+        return if intent.nil?
+
+        payment = StripePayment.find_by(stripe_payment_intent_id: intent.id)
+        return :ignored if payment.nil?
+
+        payment.update!(
+          stripe_payment_intent_status: StripePayment::PAYMENT_INTENT_FAILED
+        )
+        Rails.logger.warn(
+          "[StripeWebhook] payment intent failed payment=#{payment.id} " \
+          "intent=#{intent.id} reason=#{payment_intent_failure_reason(intent)}"
+        )
+        finish_transaction_after_failed_intent(payment)
+        payment
+      end
+
+      # 失敗した取引を終わらせる。3DS の認証待ちだった取引だけが対象
+      # （`payment_intent_failed` への遷移はその状態からのみ可能）。
+      def finish_transaction_after_failed_intent(payment)
+        tx = payment.tx
+        return if tx.nil? || tx.deleted?
+        return unless tx.current_state.to_s == "payment_intent_requires_action"
+
+        TransactionService::StateMachine.transition_to(tx.id, :payment_intent_failed)
+      rescue StandardError => e
+        # 遷移に失敗しても webhook は成功させる。保険は 15 分後の
+        # TransactionPaymentIntentCancelJob（期限切れ）。
+        Rails.logger.error(
+          "[StripeWebhook] payment intent failed transition error " \
+          "transaction=#{payment.transaction_id}: #{e.class}: #{e.message}"
+        )
+      end
+
+      # 失敗理由（監査ログ用）。3DS の失敗は `authentication_failure` /
+      # `payment_intent_authentication_failure`、それ以外は decline_code も見る。
+      def payment_intent_failure_reason(intent)
+        error = intent["last_payment_error"]
+        return "unknown" if error.blank?
+
+        [error["code"], error["decline_code"]].compact.join("/").presence || "unknown"
       end
 
       # 出品者アカウントの本人確認進捗を保存する。

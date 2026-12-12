@@ -49,6 +49,18 @@ window.ST = window.ST || {};
     return true;
   };
 
+  // 3DS（追加認証）の失敗は汎用メッセージではなく専用の案内を出す。
+  // 認証画面を閉じた・認証に失敗した場合は、カードを変えるか再試行するのが
+  // 次の一手なので、その旨を伝える（Issue #153）。
+  var cardActionErrorMessage = function(error) {
+    var code = error && error.code;
+    if (code === 'payment_intent_authentication_failure' ||
+        code === 'authentication_required') {
+      return ST.t('error_messages.stripe.authentication_failed');
+    }
+    return ST.t('error_messages.stripe.generic_error');
+  };
+
   var handleCreatedPaymentIntent = function(response) {
     var payment = response.stripe_payment_intent;
     if (payment.error) {
@@ -58,7 +70,7 @@ window.ST = window.ST || {};
         payment.client_secret
       ).then(function(result) {
         if (result.error) {
-          showError(ST.t('error_messages.stripe.generic_error'));
+          showError(cardActionErrorMessage(result.error));
           $.post(
             payment.failed_intent_path,
             {

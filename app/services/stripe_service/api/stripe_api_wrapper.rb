@@ -17,6 +17,29 @@ module StripeService
       # 国はアカウント作成後に変更できないため、画面で選ばせない。
       EXPRESS_ACCOUNT_COUNTRY = 'JP'.freeze
 
+      # EMV 3-D セキュア（3DS2）の要求方針（Issue #153）。
+      #
+      # カード会社・アクワイアラの 3DS 義務（J-Credit 附属文書20 別紙a
+      # 「EMV 3-Dセキュア」No.1 = 導入必須）に対して、Stripe 側で 3DS2 を
+      # どう要求するかを 1 箇所で決める。
+      #
+      #   automatic : SCA エンジン（イシュアのリスク判定・規制要件）が
+      #               認証を要求したときだけチャレンジする（Stripe の既定）
+      #   any       : すべての決済でチャレンジを要求する
+      #
+      # 採用: `automatic`。
+      #   - 日本の発行会社はリスクベース認証（RBA）で「普段の利用」を
+      #     無認証で通す運用が主流で、`any` はその判断を打ち消して全件
+      #     チャレンジになり、購入・チャージの離脱を増やす。
+      #   - 月額の更新課金（オフセッション）ではチャレンジできないため、
+      #     `any` を指定すると認証要求 = 失敗（`authentication_required`）に
+      #     なりやすい。オフセッションでも安全な `automatic` に揃える。
+      #   - 既定値と同じ値だが、暗黙の既定に依存せず決済経路ごとに明示する
+      #     （Stripe 側の既定が変わっても挙動が変わらない）。
+      # 不正利用が多い場合は Radar ルールで個別に強め、必要ならこの値を
+      # `any` に変える（documents/guides/emv_3d_secure_stripe.md）。
+      REQUEST_THREE_D_SECURE = 'automatic'.freeze
+
       class << self
 
         @@mutex ||= Mutex.new # rubocop:disable ClassVars
@@ -197,6 +220,12 @@ module StripeService
           APP_CONFIG.stripe_charges_mode.to_sym
         end
 
+        # `payment_method_options` に載せる 3DS 要求設定（カードのみ扱う）。
+        # Checkout Session / PaymentIntent の双方で同じ形を使う。
+        def three_d_secure_payment_method_options
+          { card: { request_three_d_secure: REQUEST_THREE_D_SECURE } }
+        end
+
         def get_seller_account(community:, account_id:)
           with_stripe_payment_config(community) do |payment_settings|
             Stripe::Account.retrieve(account_id)
@@ -299,6 +328,9 @@ module StripeService
               currency: currency,
               confirmation_method: 'manual',
               confirm: true,
+              # 出品の購入はオーソリのみ（capture は後日）。3DS が必要なら
+              # `requires_action` が返り、ブラウザで認証してから再 confirm する。
+              payment_method_options: three_d_secure_payment_method_options,
               on_behalf_of: seller_account_id,
               transfer_data: {
                 destination: seller_account_id,
@@ -326,8 +358,10 @@ module StripeService
           with_stripe_payment_config(community) do |_payment_settings|
             params = {
               mode: 'payment',
-              # ウォレットチャージはカードのみ。3DS は Checkout 上で処理される。
+              # ウォレットチャージはカードのみ。3DS は Checkout 上で処理される
+              # （チャレンジの要否は下の payment_method_options で決める）。
               payment_method_types: ['card'],
+              payment_method_options: three_d_secure_payment_method_options,
               line_items: [{
                 quantity: 1,
                 price_data: {
@@ -367,6 +401,12 @@ module StripeService
             params = {
               mode: 'subscription',
               payment_method_types: ['card'],
+              # 初回請求の PaymentIntent に効く。2 回目以降の請求は
+              # Subscription の payment_settings 側の設定になるが、ここでは
+              # 指定できない（Checkout の subscription_data に無い）。
+              # 更新課金は Stripe の既定 = `automatic` のまま運用し、認証が
+              # 要求されたら invoice.payment_action_required で案内する。
+              payment_method_options: three_d_secure_payment_method_options,
               line_items: [{ price: price_id, quantity: 1 }],
               success_url: success_url,
               cancel_url: cancel_url,

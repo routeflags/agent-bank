@@ -1,0 +1,23 @@
+%p
+  = t('monthly_plans.mailer.payment_action_required.greeting',
+    name: PersonViewUtils.person_display_name(@person, @community))
+
+%p
+  = t('monthly_plans.mailer.payment_action_required.body',
+    plan: @plan_name || t('monthly_plans.unknown_plan'),
+    amount: @amount_yen)
+
+%p
+  = t('monthly_plans.mailer.payment_action_required.action')
+
+%p
+  = link_to(@pay_url, @pay_url) if @pay_url.present?
+
+%p
+  = t('monthly_plans.mailer.payment_action_required.deadline_note')
+
+%hr
+
+%p.muted
+  = t('monthly_plans.mailer.payment_action_required.footer',
+    community: @community.name(@community.default_locale))
