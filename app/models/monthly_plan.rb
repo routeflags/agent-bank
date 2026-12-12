@@ -79,6 +79,40 @@ class MonthlyPlan < ApplicationRecord
     where(community_id: community_id).ordered
   end
 
+  # タスク引数の community_id を検証して返す（Issue #194）。
+  #
+  # 本番で `community_id=1`（存在しないコミュニティ）にプランが作られ、管理画面にも
+  # 購入導線にも出なくなった。原因は「引数をそのまま外部キーに書いた」ことなので、
+  # 書き込み前に実在を確かめる。
+  #
+  # 引数が空のときに推測しないのは、コミュニティが複数あるときに別のコミュニティへ
+  # 作って同じ事故になるため。1 つだけのときだけそれを既定にする。
+  #
+  # @param value [String, Integer, nil]
+  # @return [Integer]
+  # @raise [ArgumentError] 未指定でコミュニティが 1 つに定まらない / 実在しない ID
+  def self.resolve_community_id(value)
+    id = value.to_s.strip
+
+    if id.empty?
+      ids = Community.order(:id).pluck(:id)
+      unless ids.size == 1
+        raise ArgumentError,
+              "community_id を指定してください（候補: #{ids.join(', ')}）"
+      end
+
+      return ids.first
+    end
+
+    unless id.match?(/\A\d+\z/) && Community.exists?(id: id.to_i)
+      raise ArgumentError,
+            "community_id=#{id} は存在しません" \
+            "（候補: #{Community.order(:id).pluck(:id).join(', ')}）"
+    end
+
+    id.to_i
+  end
+
   # 請求額に対する付与クレジット。
   #
   # 切り捨て（floor）にする: 1 円でも多く付与すると台帳と入金がずれる。

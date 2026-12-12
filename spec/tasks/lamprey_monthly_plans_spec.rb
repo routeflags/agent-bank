@@ -4,9 +4,9 @@ require "rails_helper"
 
 # 月額プランの投入タスク（Issue #179）。
 #
-# 本番で community_id=1（存在しないコミュニティ）にプランが作られ、
+# 本番で `community_id=1`（存在しないコミュニティ）にプランが作られ、
 # 管理画面にも購入導線にも出ない状態になっていた（Issue #194）。
-# タスクは「実在するコミュニティ」にしか作らないことを固定する。
+# 書き込み前に「実在するコミュニティか」を確かめる規則を固定する。
 RSpec.describe "lamprey:plans:seed_defaults", type: :task do
   before(:all) do
     Rails.application.load_tasks unless Rake::Task.task_defined?("lamprey:plans:seed_defaults")
@@ -18,12 +18,41 @@ RSpec.describe "lamprey:plans:seed_defaults", type: :task do
     task.invoke(*args)
   end
 
-  it "コミュニティが 1 つだけなら引数なしでそこに作る" do
-    community = FactoryBot.create(:community)
+  describe "MonthlyPlan.resolve_community_id" do
+    it "実在する ID はそのまま返す" do
+      community = FactoryBot.create(:community)
 
-    expect { run_task }
-      .to change { MonthlyPlan.where(community_id: community.id).count }
-      .from(0).to(3)
+      expect(MonthlyPlan.resolve_community_id(community.id)).to eq(community.id)
+      expect(MonthlyPlan.resolve_community_id(community.id.to_s)).to eq(community.id)
+    end
+
+    it "存在しない ID は ArgumentError（候補を添える）" do
+      community = FactoryBot.create(:community)
+
+      expect { MonthlyPlan.resolve_community_id(community.id + 1_000) }
+        .to raise_error(ArgumentError, /は存在しません.*候補/)
+    end
+
+    it "数値でない値も ArgumentError" do
+      expect { MonthlyPlan.resolve_community_id("abc") }
+        .to raise_error(ArgumentError, /は存在しません/)
+    end
+
+    it "未指定でコミュニティが複数なら ArgumentError（推測しない）" do
+      FactoryBot.create(:community)
+      FactoryBot.create(:community)
+
+      expect { MonthlyPlan.resolve_community_id(nil) }
+        .to raise_error(ArgumentError, /community_id を指定してください.*候補/)
+    end
+
+    it "未指定でコミュニティが 1 つだけならそれを既定にする" do
+      allow(Community).to receive(:order).and_return(
+        instance_double(ActiveRecord::Relation, pluck: [6])
+      )
+
+      expect(MonthlyPlan.resolve_community_id(nil)).to eq(6)
+    end
   end
 
   it "存在しない community_id では作らずに中止する" do

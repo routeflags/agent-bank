@@ -11,24 +11,12 @@ namespace :lamprey do
   namespace :plans do
     desc "仮の月額プランを作成する（price/付与率は仮値）"
     task :seed_defaults, %i[community_id] => :environment do |_t, args|
-      community_id = args[:community_id].to_s.strip
-      # 未指定なら、コミュニティが 1 つだけのときはそれを使う（本番は 1 つ）。
-      # 複数あるときに推測すると、別のコミュニティにプランを作って
-      # 管理画面に出ない事故になる（Issue #194）。
-      if community_id.empty?
-        ids = Community.order(:id).pluck(:id)
-        if ids.size == 1
-          community_id = ids.first.to_s
-        else
-          abort "[lamprey:plans:seed_defaults] community_id を指定してください（候補: #{ids.join(', ')}）"
-        end
-      end
-
-      # 存在しない community_id を弾く。`find_or_initialize_by` は検証が無いと
-      # そのまま外部キーを書き、カタログから引けなくなる（Issue #194）。
-      unless Community.exists?(id: community_id.to_i)
-        abort "[lamprey:plans:seed_defaults] community_id=#{community_id} は存在しません" \
-              "（候補: #{Community.order(:id).pluck(:id).join(', ')}）"
+      # 実在するコミュニティにしか作らない（Issue #194）。番号の検証と
+      # 「未指定なら 1 つだけのコミュニティ」の判定はモデルに置いた。
+      begin
+        community_id = MonthlyPlan.resolve_community_id(args[:community_id])
+      rescue ArgumentError => e
+        abort "[lamprey:plans:seed_defaults] #{e.message}"
       end
 
       # 仮値（正式な付与率は管理画面で決める）。
