@@ -49,7 +49,7 @@ RSpec.describe "ChatPanel の表示契約", type: :model do
   it "#139: モデルは props から描画し、クライアント側に既定を持たない" do
     expect(js).to include("this.props.model")
     expect(js).not_to include("selectedModel")
-    expect(js).not_to match(/['\"]gpt-4o['\"]/)
+    expect(js).not_to match(/['"]gpt-4o['"]/)
     expect(js).not_to include("chatPanel-modelSelect")
   end
 

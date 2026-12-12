@@ -8,7 +8,7 @@
 # Uses APP_CONFIG.app_encryption_key as the secret key material.
 # The key is SHA-256 digested before use to derive a fixed-length AES key.
 module EncryptionService
-  ALGORITHM = 'AES-256-CBC'.freeze
+  ALGORITHM = 'AES-256-CBC'
 
   module_function
 
@@ -38,6 +38,7 @@ module EncryptionService
   # @return [String] the decrypted plaintext
   def decrypt(encrypted_value, padding: true)
     raise "Cannot decrypt: value is nil or empty" if encrypted_value.blank?
+
     cipher = OpenSSL::Cipher.new(ALGORITHM)
     cipher.decrypt
     cipher.key = Digest::SHA256.digest(APP_CONFIG.app_encryption_key)

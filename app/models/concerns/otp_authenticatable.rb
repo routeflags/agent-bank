@@ -49,7 +49,7 @@ module OtpAuthenticatable
   # @return [String] otpauth:// URI
   def otp_provisioning_uri(issuer: 'Capafy')
     totp = ROTP::TOTP.new(decrypted_otp_secret, issuer: issuer)
-    totp.provisioning_uri(email.present? ? email : username)
+    totp.provisioning_uri(email.presence || username)
   end
 
   private
@@ -59,6 +59,7 @@ module OtpAuthenticatable
   # @return [String, nil] the decrypted Base32 secret, or nil if blank
   def decrypted_otp_secret
     return nil if otp_secret.blank?
+
     EncryptionService.decrypt(otp_secret)
   end
 end

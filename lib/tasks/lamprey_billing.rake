@@ -462,7 +462,7 @@ module LampreyBilling
   #
   # 既定はプラン行の community の `payment_settings.platform_commission_rate`。
   # ただし消費時に実際に使われるのは**購入者の** community の設定
-  # （`BillingService#get_platform_commission_rate`）なので、プラン行の
+  # （`BillingService#platform_commission_rate`）なので、プラン行の
   # community が本番とずれている間は `COMMISSION_PCT` で実効値を渡す。
   def commission_percent(plan)
     override = ENV["COMMISSION_PCT"].to_s.strip

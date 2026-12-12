@@ -68,7 +68,7 @@ module Ai
         when Net::HTTPSuccess
           parse_sse_stream(response, &block)
         when Net::HTTPRedirection
-          raise ConnectionError, "Redirect to #{response["location"]} not supported"
+          raise ConnectionError, "Redirect to #{response['location']} not supported"
         else
           error_body = response.body
           raise StreamingError.new(
@@ -134,13 +134,14 @@ module Ai
         line = line.strip
         next if line.empty?
 
-        if line.start_with?("data: ")
-          data = line[6..]
-          if data == "[DONE]"
-            break
-          end
-          yield data
+        next unless line.start_with?("data: ")
+
+        data = line[6..]
+        if data == "[DONE]"
+          break
         end
+
+        yield data
       end
     end
   end

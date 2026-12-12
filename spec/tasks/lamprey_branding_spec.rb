@@ -38,7 +38,7 @@ RSpec.describe "lamprey:branding:unify_service_name", type: :task do
       en_before = community.community_customizations.find_by(locale: "en")
       expect {
         run_task(community.id)
-      }.not_to change { en_before.reload.updated_at }
+      }.not_to(change { en_before.reload.updated_at })
     end
 
     it "2回目は変更なし（冪等）" do
@@ -47,7 +47,7 @@ RSpec.describe "lamprey:branding:unify_service_name", type: :task do
         .to output(/変更なし/).to_stdout
       expect {
         run_task(community.id)
-      }.not_to change { community.reload.community_customizations.find_by(locale: "ja").updated_at }
+      }.not_to(change { community.reload.community_customizations.find_by(locale: "ja").updated_at })
     end
 
     it "独自設定済みの名称・規約は上書きしない" do
@@ -74,9 +74,17 @@ RSpec.describe "lamprey:branding:unify_service_name", type: :task do
 
     it "ident が一致しない community には触れない" do
       other = FactoryBot.create(:community, ident: "other-market")
-      expect { run_task rescue SystemExit }.not_to change {
+      # 元はモディファイア形式の `run_task rescue SystemExit`。モディファイア形式の
+      # rescue が捕まえるのは StandardError で、返る値が SystemExit である点も同じ。
+      expect {
+        begin
+          run_task
+        rescue StandardError
+          SystemExit
+        end
+      }.not_to(change {
         other.reload.community_customizations.where(locale: "ja").count
-      }
+      })
     end
   end
 end

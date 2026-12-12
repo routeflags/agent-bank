@@ -12,7 +12,7 @@ describe "設定の取引画面（出品スキルの第三者利用履歴）", t
 
     @domain = "skill-usage.custom.org"
     @community = FactoryBot.create(:community, domain: @domain, use_domain: true,
-                                                settings: { "locales" => ["ja"] })
+                                               settings: { "locales" => ["ja"] })
     @community.reload
 
     @seller = FactoryBot.create(:person, username: "skillowner",
