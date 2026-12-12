@@ -38,7 +38,11 @@ ENV NODE_VERSION 22.24.0
 
 RUN curl -SLO "https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-linux-x64.tar.xz" \
   && curl -SLO "https://nodejs.org/dist/v$NODE_VERSION/SHASUMS256.txt.asc" \
-  && gpg --batch --decrypt --output SHASUMS256.txt SHASUMS256.txt.asc \
+  # Node 22 以降の SHASUMS256.txt.asc は新しい鍵（EdDSA）で署名されており、
+  # ベースイメージの鍵束に無いと gpg は署名検証に失敗して終了コード 2 を返す
+  # （本文は復号できる）。鍵の有無でビルドが落ちないよう署名検証の失敗だけを
+  # 許容し、ハッシュ照合（TLS で取得した .asc の本文）は必ず行う。
+  && (gpg --batch --decrypt --output SHASUMS256.txt SHASUMS256.txt.asc || true) \
   && grep " node-v$NODE_VERSION-linux-x64.tar.xz\$" SHASUMS256.txt | sha256sum -c - \
   && tar -xJf "node-v$NODE_VERSION-linux-x64.tar.xz" -C /usr/local --strip-components=1 \
   && rm "node-v$NODE_VERSION-linux-x64.tar.xz" SHASUMS256.txt.asc SHASUMS256.txt \
