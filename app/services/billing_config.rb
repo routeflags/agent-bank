@@ -9,7 +9,7 @@
 #   BillingConfig.auto_recharge_threshold_cents
 #
 module BillingConfig
-  CONFIG_PATH = Rails.root.join("config", "billing.yml")
+  CONFIG_PATH = Rails.root.join("config/billing.yml")
 
   class << self
     # --- Subscription (Model 1) ---
@@ -67,8 +67,7 @@ module BillingConfig
     def load_config
       return {} unless File.exist?(CONFIG_PATH)
 
-      YAML.safe_load(File.read(CONFIG_PATH), permitted_classes: [Symbol])
-          .dig("billing") || {}
+      YAML.safe_load(File.read(CONFIG_PATH), permitted_classes: [Symbol])["billing"] || {}
     rescue StandardError => e
       Rails.logger.warn("[BillingConfig] Failed to load #{CONFIG_PATH}: #{e.message}")
       {}
