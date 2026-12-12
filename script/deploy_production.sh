@@ -3,7 +3,9 @@
 #
 # やること:
 #   1. 作業ツリーを VPS の REMOTE_DIR へ rsync（.env とビルド成果物は除外）
-#   2. VPS 上で `docker compose build web` → `up -d`
+#   2. VPS 上で `docker compose build web worker` → `up -d`
+#      （worker は web と同じイメージを別タグで持つため、web だけ build すると
+#       バッチ・メールなど非同期処理が旧コードのまま残る。Issue #181）
 #   3. web の healthcheck が通るまで待つ
 #   4. コンテナ内から script/smoke_check.rb を実行して回帰確認
 #
@@ -54,8 +56,15 @@ cd "$REMOTE_DIR"
 # 直接流す。値は変数に載らないので `bash -x` でもトレースに出ない。
 . ./script/lib/sudo_stdin.sh
 
-sudo_run docker compose -f "$COMPOSE_FILE" build web
+# worker は web と同じ Dockerfile だが別イメージとしてタグ付けされる。
+# web だけを build すると worker が旧コードのまま稼働し続けるため、両方 build する。
+sudo_run docker compose -f "$COMPOSE_FILE" build web worker
 sudo_run docker compose -f "$COMPOSE_FILE" up -d
+# Caddyfile は単一ファイルの bind mount なので、ホスト側のファイルを差し替えても
+# `up -d` では再作成されず、コンテナが古い inode を掴んだまま残る（Issue #181）。
+# 毎回 caddy だけ再作成し、ディスクの設定とランタイムを一致させる。
+# 証明書は caddy_data ボリュームにあるため再取得は発生しない。
+sudo_run docker compose -f "$COMPOSE_FILE" up -d --force-recreate caddy
 REMOTE
 
 echo "==> 3/4 healthcheck 待ち"
