@@ -193,3 +193,6 @@ storage/
 mcp/node_modules/
 mcp/dist/
 mcp/.test-dist/
+
+# Delta の作業ツリーで materialize される symlink（絶対パス）を誤ってコミットしない
+/vendor/bundle
