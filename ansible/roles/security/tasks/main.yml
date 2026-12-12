@@ -1,0 +1,10 @@
+---
+# UFW と SSH。jimlux の roles/security（firewalld + fail2ban + SSH 硬化）の
+# うち、本番の実態にあるものだけを Ubuntu 向けに置き換えたもの。
+# fail2ban は実態に無いので入れない（README「未対応事項」）。
+
+- name: ファイアウォール（UFW）
+  ansible.builtin.import_tasks: firewall.yml
+
+- name: SSH の明示化
+  ansible.builtin.import_tasks: ssh.yml

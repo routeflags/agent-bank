@@ -1,0 +1,20 @@
+# {{ ansible_managed }}
+#
+# バックアップのログ（cron が追記する）を週次で {{ backup_logrotate_rotate }} 世代保持・圧縮する。
+# 実態: weekly / rotate 8 / compress / copytruncate。
+#
+# copytruncate にしている理由: 書き手（cron）は毎回同じパスへ `>>` で追記する。
+# create 方式（inode を差し替える）だと、cron が古い inode を掴んだまま
+# 新しいファイルには何も書かれなくなる。
+#
+# missingok / notifempty は実測の内容には含まれていないが、入れておく:
+# 最初の実行前（ファイルが無い日）に logrotate がエラーを出さないため。
+# 実態と変わるのはこの 2 行だけで、ローテーションの結果は同じ。
+{{ backup_log }} {
+    weekly
+    rotate {{ backup_logrotate_rotate }}
+    compress
+    copytruncate
+    missingok
+    notifempty
+}

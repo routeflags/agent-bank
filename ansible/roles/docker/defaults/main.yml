@@ -1,0 +1,32 @@
+---
+# Docker（docker-ce 系）の導入設定。
+#
+# 実態（Issue #181 の棚卸し）:
+#   /etc/apt/keyrings/docker.asc + /etc/apt/sources.list.d/docker.sources（deb822）
+#   docker-ce 5:29.x-1~ubuntu.26.04~resolute
+#   docker compose plugin v5.x
+# 以前の site.yml は Ubuntu の docker.io + docker-compose-v2 を入れる分岐を
+# 持っていたが、実態と違うので削除した（このロールに一本化）。
+
+docker_apt_uri: https://download.docker.com/linux/ubuntu
+docker_apt_gpg_url: https://download.docker.com/linux/ubuntu/gpg
+docker_keyring_path: /etc/apt/keyrings/docker.asc
+docker_sources_path: /etc/apt/sources.list.d/docker.sources
+# 26.04 のコードネームは resolute。ansible_distribution_release がそのまま入る。
+docker_suite: "{{ ansible_distribution_release }}"
+docker_components: stable
+
+# 実態と同じ 5 パッケージ。buildx と compose はプラグイン（別パッケージ）。
+docker_packages:
+  - docker-ce
+  - docker-ce-cli
+  - containerd.io
+  - docker-buildx-plugin
+  - docker-compose-plugin
+
+# これらが入っているホストは自動で置き換えない（下のタスクが止める）。
+# 稼働中のコンテナが止まる操作は、状態の収束ではなく「移行作業」だから。
+docker_conflicting_packages:
+  - docker.io
+  - docker-compose-v2
+  - podman-docker

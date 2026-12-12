@@ -29,7 +29,19 @@ admin_allowed_ips: ""
 
 # --- OS ベースライン（site.yml） ---
 # apt の安全な更新を実行するか。
+# 実態では未適用の更新が 24 件あり、reboot-required が立っている。
+# true で流すとその 24 件が適用される（再起動はしない）。
+# このホストの再起動はオーナーがメンテナンス枠で行う（自動再起動はしない）。
 os_upgrade: true
+
+# /swapfile（2GiB）を用意するか。実態は /swapfile 1 本 + /etc/fstab 1 行。
+# 大きさ・パスは roles/common/defaults/main.yml。
+os_swap_enable: true
+
+# unattended-upgrades（セキュリティ更新の自動適用）を有効にするか。
+# 実態は有効（20auto-upgrades）。ただし自動再起動なし・旧カーネル自動削除なし。
+# 理由と将来の直し方は roles/common/templates/99lamprey-unattended-upgrades.j2。
+os_unattended_upgrades_enable: true
 
 # UFW。許可ポートは現行稼働と同等（22/80/443）。
 # 既存ルールは削除しない（ufw reset / delete は使わない）。

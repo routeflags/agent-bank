@@ -1,18 +1,22 @@
-# アプリの反映（Issue #121）
+# アプリの反映（Issue #121 / #181）
 #
-# やること（script/deploy_production.sh と同等の流れ）:
-#   1. rsync でコード転送（同じ除外条件。.env は上書きしない）
+# やること（script/deploy_production.sh と同じ流れ・同じ除外条件）:
+#   1. rsync でコード転送（.env / config/database.yml は上書きしない）
 #   2. .env のうち変数で管理するキーだけを lineinfile で更新
 #   3. Caddyfile の `http://` 接頭辞を app_domain に応じて付け外し
-#   4. 変更有りなら caddy を再起動 / web・worker を再作成
-#   5. web イメージのビルドと `compose up -d`
+#   4. 変更有りなら caddy を **再作成** / web・worker を再作成
+#   5. web と worker のイメージをビルドして `compose up -d`
 #   6. /_health が 200 を返すまで待機
-#   7. スモークチェック（script/smoke_check.rb）
+#   7. 稼働 commit を /opt/agent-bank/REVISION に書く（.git を送らないため）
+#   8. スモークチェック（script/smoke_check.rb）
 #
 # 実行（ansible/ 直下）:
-#   ansible-playbook playbooks/app.yml --check --diff          # ドライラン
+#   ansible-playbook playbooks/app.yml --check                # ドライラン
 #   ansible-playbook playbooks/app.yml                         # 反映
 #   ansible-playbook playbooks/app.yml -e app_domain=example.com -e force_ssl=true
+#
+# **`app.yml` に `--diff` は付けない**（.env の前後行が画面に出る）。
+# 理由と代わりの確認方法は README「3. 秘密情報の扱い」。
 #
 # 秘密情報は group_vars/vault.yml（ansible-vault）または --ask-vault-pass で渡す。
 # この playbook は .env を新規作成しない（既存の秘密を失わないため）。
@@ -30,8 +34,14 @@
     caddy_https_enabled: "{{ app_domain | length > 0 }}"
     published_scheme: "{{ 'https' if caddy_https_enabled | bool else 'http' }}"
     # deploy_production.sh と同じ除外条件。.env は絶対に上書きしない。
+    # config/database.yml: 本番は DATABASE_URL 方式で database.yml を持たない。
+    # ローカルの database.yml（開発 DB 向き）を送ると、Rails は
+    # DATABASE_URL より database.yml を優先するため本番が開発 DB を向く。
+    # REVISION: 下で書く「稼働 commit」。除外しないと rsync --delete が
+    # 毎回消してしまい、changed が 0 にならない。
     rsync_exclude_args: >-
       --exclude .git --exclude .delta --exclude .env
+      --exclude config/database.yml --exclude REVISION
       --exclude node_modules --exclude client/node_modules
       --exclude vendor/bundle --exclude tmp --exclude log
       --exclude public/assets --exclude public/webpack --exclude public/packs
@@ -69,6 +79,20 @@
       become: false
       register: rsync_result
       changed_when: "'CHANGED:' in (rsync_result.stdout | default(''))"
+
+    # .git を送らない（--exclude .git）ので、サーバー上には「どの commit が
+    # 動いているか」の手がかりがない。rsync 元（controller）の commit を
+    # REVISION に 1 行だけ書いて残す。
+    - name: 稼働中の commit（rsync 元）を取得する
+      ansible.builtin.command:
+        cmd: git rev-parse --short HEAD
+        chdir: "{{ playbook_dir }}/../.."
+      delegate_to: localhost
+      become: false
+      register: app_git_rev
+      changed_when: false
+      # 読み取りだけなので --check でも実行する（要約に出すため）。
+      check_mode: false
 
     - name: VPS の .env の有無を確認する
       ansible.builtin.stat:
@@ -132,8 +156,10 @@
       no_log: true
       notify: web と worker を再作成する
 
-    # リポジトリの Caddyfile は HTTP 固定（既存方針）。転送で http:// に戻るため、
-    # 毎回ここで 1 行だけ差分を当てて冪等にする。
+    # リポジトリの Caddyfile は既に HTTPS 形（`{$APP_DOMAIN:localhost} {`）で、
+    # rsync は同じ内容を送る。app_domain 未設定のときだけ `http://` を付けて
+    # HTTP 運用に戻す（両方向で backrefs の lineinfile なので、何度流しても
+    # 同じ結果になる）。
     - name: Caddyfile を HTTPS 形にする（app_domain 設定時）
       ansible.builtin.lineinfile:
         path: "{{ app_dir }}/Caddyfile"
@@ -141,7 +167,7 @@
         line: '\1 {'
         backrefs: true
       when: caddy_https_enabled | bool
-      notify: caddy を再起動する
+      notify: caddy を再作成する
 
     - name: Caddyfile を HTTP 形に戻す（app_domain 未設定時）
       ansible.builtin.lineinfile:
@@ -150,7 +176,7 @@
         line: 'http://\1 {'
         backrefs: true
       when: not (caddy_https_enabled | bool)
-      notify: caddy を再起動する
+      notify: caddy を再作成する
 
     # コメント行にも同じ文字列が出るため、行頭がサイトアドレスである行だけを見る。
     - name: Caddyfile のサイトアドレス行を確認する
@@ -167,9 +193,12 @@
     - name: ハンドラをここで実行する
       ansible.builtin.meta: flush_handlers
 
-    - name: web イメージをビルドする
+    # worker は web と同じ Dockerfile だが別イメージとしてタグ付けされる。
+    # web だけを build すると worker が旧コードのまま稼働し続ける
+    # （Issue #181。script/deploy_production.sh 側は先に直してある）。
+    - name: web と worker のイメージをビルドする
       ansible.builtin.command:
-        cmd: sudo -S -p '' docker compose -f {{ compose_file }} build web
+        cmd: sudo -S -p '' docker compose -f {{ compose_file }} build web worker
         chdir: "{{ app_dir }}"
         stdin: "{{ vault_sudo_password | default('') }}"
       when: app_build | bool
@@ -196,6 +225,14 @@
       retries: 60
       delay: 10
 
+    # デプロイが通ってから書く。build や health で失敗したときに
+    # 「新しい commit が動いている」と嘘をつかないため。
+    - name: 稼働 commit を {{ app_dir }}/REVISION に書く
+      ansible.builtin.copy:
+        content: "{{ app_git_rev.stdout | trim }}\n"
+        dest: "{{ app_dir }}/REVISION"
+        mode: "0644"
+
     - name: スモークのベース URL を決める
       ansible.builtin.set_fact:
         smoke_base: "{{ published_scheme }}://{{ app_domain if app_domain | length > 0 else 'localhost' }}"
@@ -221,12 +258,18 @@
         msg:
           - "サイトアドレス: {{ caddy_line.stdout | trim }}"
           - "FORCE_SSL: {{ '1' if force_ssl | bool else '（未設定）' }}"
+          - "稼働 commit: {{ app_git_rev.stdout | trim }}"
           - "スモーク: {{ smoke_summary }}"
 
   handlers:
-    - name: caddy を再起動する
+    # Caddyfile は単一ファイルの bind mount なので、ホスト側を差し替えても
+    # `up -d` では再作成されず、コンテナが古い inode を掴んだまま残る
+    # （Issue #181。ディスクとランタイムがずれて HTTPS を失った事故）。
+    # だから restart ではなく **--force-recreate**。
+    # 証明書は caddy_data ボリュームにあるので再取得は発生しない。
+    - name: caddy を再作成する
       ansible.builtin.command:
-        cmd: sudo -S -p '' docker compose -f {{ compose_file }} restart caddy
+        cmd: sudo -S -p '' docker compose -f {{ compose_file }} up -d --force-recreate caddy
         chdir: "{{ app_dir }}"
         stdin: "{{ vault_sudo_password | default('') }}"
 
@@ -235,3 +278,4 @@
         cmd: sudo -S -p '' docker compose -f {{ compose_file }} up -d --no-deps --force-recreate web worker
         chdir: "{{ app_dir }}"
         stdin: "{{ vault_sudo_password | default('') }}"
+

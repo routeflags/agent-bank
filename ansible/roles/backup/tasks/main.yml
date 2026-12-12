@@ -1,0 +1,65 @@
+---
+# 本番の DB バックアップを cron で回し、ログを logrotate で回す。
+#
+# 「実態にファイルがある」ものを ansible で持つだけで、スクリプト本体
+# （script/db_backup.sh）は変えない（script/ は編集禁止の方針）。
+
+- name: cron を有効化して起動する
+  ansible.builtin.systemd:
+    name: cron
+    enabled: true
+    state: started
+  # --check では直前の apt が実際には導入しないため、未導入ホストでは
+  # ユニットが見つからず失敗する。本適用では実行される。
+  when: not ansible_check_mode
+
+# malware ロールも同じディレクトリを作るが、こちらは malware_enabled=false でも
+# バックアップのログが書けるようにするため（両方当たっても冪等）。
+- name: ログの置き場を作る
+  ansible.builtin.file:
+    path: "{{ backup_log_dir }}"
+    state: directory
+    owner: root
+    group: "{{ backup_log_group }}"
+    mode: "0750"
+
+- name: バックアップの cron を配置する（毎日 {{ backup_schedule_label }}）
+  ansible.builtin.template:
+    src: agent-bank-backup.cron.j2
+    dest: "{{ backup_cron_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: バックアップのログローテーションを配置する
+  ansible.builtin.template:
+    src: agent-bank-backup.logrotate.j2
+    dest: "{{ backup_logrotate_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+  register: backup_logrotate_conf
+
+# 構文ミスがあると logrotate はそのファイルを黙って読み飛ばす。
+# 書き換わったときだけ debug モードで検証する（malware ロールと同じ形）。
+- name: ローテーション定義を検証する（書き換わったときだけ）
+  ansible.builtin.command:
+    cmd: logrotate --debug {{ backup_logrotate_path }}
+  changed_when: false
+  # --check ではファイルを書かないので、検証する対象が無い（実ファイルを見るだけ
+  # の処理なので check_mode: false で動かす必要もない）。
+  when:
+    - backup_logrotate_conf is changed
+    - not ansible_check_mode
+
+# 次に走る時刻を見えるようにする（18:00 JST であることの確認）。
+- name: cron の設定内容を表示する（時刻の確認用）
+  ansible.builtin.command:
+    cmd: grep -vE '^(#|$)' {{ backup_cron_path }}
+  register: backup_cron_body
+  changed_when: false
+  check_mode: false
+
+- name: バックアップ cron の実体
+  ansible.builtin.debug:
+    msg: "{{ backup_cron_body.stdout_lines | default([]) }}"

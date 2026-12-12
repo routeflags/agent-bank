@@ -1,0 +1,71 @@
+---
+# --- swap（/swapfile） ---
+# 実態: /swapfile 2GiB + /etc/fstab の 1 行。
+# 冪等性: 作成は creates、有効化は swapon の出力で判定、fstab は lineinfile。
+- name: swapfile の有無を確認する
+  ansible.builtin.stat:
+    path: "{{ common_swap_file }}"
+  register: common_swap_stat
+  when: os_swap_enable | bool
+
+- name: 既存の swapfile の大きさが想定どおりか確かめる
+  ansible.builtin.assert:
+    that:
+      - common_swap_stat.stat.size | int == (common_swap_size_mb | int) * 1024 * 1024
+    fail_msg: >-
+      {{ common_swap_file }} の大きさが {{ common_swap_size_mb }}MiB ではありません
+      （{{ (common_swap_stat.stat.size | int / 1024 / 1024) | round(1) }}MiB）。
+      途中で失敗した残骸の可能性があります。中身が swap でないことを確認して
+      ファイルを消してから再実行してください（自動では作り直しません）。
+    quiet: true
+  when:
+    - os_swap_enable | bool
+    - common_swap_stat.stat.exists
+
+- name: swapfile を作る（{{ common_swap_size_mb }}MiB・無いときだけ）
+  ansible.builtin.command:
+    cmd: fallocate -l {{ common_swap_size_mb }}M {{ common_swap_file }}
+    creates: "{{ common_swap_file }}"
+  when: os_swap_enable | bool
+
+# 既存ファイルにも当てる（権限が緩いまま残っていたら直す）。
+- name: swapfile の権限を 0600 にする
+  ansible.builtin.file:
+    path: "{{ common_swap_file }}"
+    owner: root
+    group: root
+    mode: "0600"
+  when: os_swap_enable | bool
+
+# 作ったときだけ初期化する。既存の swapfile に mkswap を当てると中身が壊れる。
+- name: swapfile を swap 領域として初期化する（作ったときだけ）
+  ansible.builtin.command:
+    cmd: mkswap {{ common_swap_file }}
+  when:
+    - os_swap_enable | bool
+    - not common_swap_stat.stat.exists
+
+- name: 現在有効な swap を取得する
+  ansible.builtin.command:
+    cmd: swapon --show=NAME --noheadings
+  register: common_swap_active
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: os_swap_enable | bool
+
+- name: swap を有効化する（未だ有効でないときだけ）
+  ansible.builtin.command:
+    cmd: swapon {{ common_swap_file }}
+  when:
+    - os_swap_enable | bool
+    - common_swap_file not in (common_swap_active.stdout | default('')).split()
+
+# 再起動後も有効にする（実態どおり 1 行）。同じ行があれば changed にならない。
+- name: /etc/fstab に swap の行を入れる
+  ansible.builtin.lineinfile:
+    path: /etc/fstab
+    regexp: '^\s*{{ common_swap_file }}\s'
+    line: "{{ common_swap_file }} none swap sw 0 0"
+    state: present
+  when: os_swap_enable | bool

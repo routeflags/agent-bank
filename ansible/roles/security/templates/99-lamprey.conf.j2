@@ -1,0 +1,23 @@
+# {{ ansible_managed }}
+#
+# SSH の意図（実態を明文化したもの）。
+#
+# 実態では、この内容と同じことが /etc/default/ssh の SSHD_OPTS 1 行で
+# 行われていた（sshd_config.d/ は空だった）。理由と移行方針は
+# roles/security/tasks/ssh.yml の先頭と README「9. SSH の明示化」にある。
+#
+# ここに書くのは「実態と同じ値」だけ。sshd_config の他の既定値
+# （KbdInteractiveAuthentication no、PubkeyAuthentication yes など）は
+# Ubuntu 既定のまま使う（実態どおり。触ると sshd -T の差分だけが増える）。
+#
+# sshd は「最初に見つけた値が勝ち」なので、このファイルは
+# sshd_config の Include から読まれる位置でだけ意味を持つ。
+
+# パスワード認証を切る（鍵認証のみ）。
+# 実態の根拠: /etc/default/ssh の SSHD_OPTS="-oPasswordAuthentication=no"。
+# ubuntu ユーザーにはパスワードが設定されているため、この行が外れると
+# ブルートフォースが成立する。
+PasswordAuthentication {{ ssh_password_authentication }}
+
+# root は鍵でのみ入れる（Ubuntu 既定と同じ）。
+PermitRootLogin {{ ssh_permit_root_login }}

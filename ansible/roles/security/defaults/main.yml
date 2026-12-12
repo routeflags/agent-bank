@@ -1,0 +1,26 @@
+---
+# SSH と UFW。
+#
+# 実態（Issue #181 の棚卸し）:
+#   UFW: 22/80/443 のみ許可・incoming deny、その他は閉じている
+#   SSH: sshd_config は Ubuntu 既定。実効 no の根拠は
+#        /etc/default/ssh の SSHD_OPTS="-oPasswordAuthentication=no" 1 行だけ。
+#        sshd_config.d/ は空。fail2ban は無し。
+
+# --- UFW ---
+# 許可ポートと有効化のスイッチは inventory/group_vars/all/vars.yml（ufw_*）。
+
+# --- SSH ---
+# 意図を disk に書く（drop-in）。
+ssh_dropin_path: /etc/ssh/sshd_config.d/99-lamprey.conf
+ssh_password_authentication: "no"
+ssh_permit_root_login: prohibit-password
+# /etc/default/ssh の 1 行。実態ではこれがパスワード認証を切っている唯一の根拠。
+# 値は実態に合わせる（SSHD_OPTS は ssh.service の ExecStart に $SSHD_OPTS として
+# 入る。ssh.service は EnvironmentFile=-/etc/default/ssh で読む）。
+ssh_sshd_opts: "-oPasswordAuthentication=no"
+ssh_default_file: /etc/default/ssh
+# Ubuntu は ssh.service（Alias: sshd.service）。
+# 26.04 は ssh.socket と併用し、ソケットは systemd が持つ（Accept=no）。
+# そのため ssh.service の restart は 22 番を閉じない。
+ssh_service: ssh

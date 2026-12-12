@@ -1,0 +1,131 @@
+---
+# Docker（docker-ce 系）を公式リポジトリから入れる。
+#
+# 実態に合わせて keyring → deb822 の sources → apt の順で揃える。
+# Ubuntu の docker.io は使わない（バージョンと compose プラグインが実態と違う）。
+
+- name: deb822 用の architecture を決める
+  ansible.builtin.set_fact:
+    docker_deb_arch: >-
+      {{ {'x86_64': 'amd64', 'aarch64': 'arm64'}.get(ansible_architecture,
+         ansible_architecture) }}
+
+# 置き換えは自動でやらない。docker.io を remove すると稼働中のコンテナが止まるため、
+# 「炎上しない移行作業」として人の手に残す（このロールは止まる）。
+- name: 競合するパッケージが入っていないか調べる
+  ansible.builtin.command:
+    cmd: dpkg-query -W -f='${Status}' {{ item }}
+  loop: "{{ docker_conflicting_packages }}"
+  loop_control:
+    label: "{{ item }}"
+  register: docker_conflict
+  changed_when: false
+  failed_when: false
+  # dpkg の状態を読むだけなので --check でも実行する。
+  check_mode: false
+
+- name: docker.io などが入っていたら止める
+  ansible.builtin.assert:
+    that:
+      - "'install ok installed' not in (item.stdout | default(''))"
+    fail_msg: >-
+      {{ item.item }} が導入済みです。このロールは docker-ce 系に統一する前提で、
+      docker.io からの置き換えは自動化していません（稼働中のコンテナが止まるため）。
+      移行するときは、コンテナを停止してデータを退避したうえで
+        sudo apt-get remove --purge docker.io docker-compose-v2
+      を実行し、そのあと site.yml を再実行してください。
+      このホストが実態（docker-ce）と違うことになるため、--tags docker だけを
+      外して通すのは避けてください。
+    quiet: true
+  loop: "{{ docker_conflict.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: /etc/apt/keyrings を作る
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# get_url は既定（force: no）で dest が無いときだけ取得するので、2 回目は
+# changed にならない。鍵の差し替えが必要になったら、このファイルを消して再実行する
+# （鍵はパッケージの信頼根なので、黙って差し替わるより手で消す方が安全）。
+- name: Docker の GPG 鍵を配置する（/etc/apt/keyrings/docker.asc）
+  ansible.builtin.get_url:
+    url: "{{ docker_apt_gpg_url }}"
+    dest: "{{ docker_keyring_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+  register: docker_keyring
+
+- name: deb822 の sources を配置する（/etc/apt/sources.list.d/docker.sources）
+  ansible.builtin.template:
+    src: docker.sources.j2
+    dest: "{{ docker_sources_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+  register: docker_sources
+
+# リポジトリを追加・変更した直後だけ。毎回 update すると
+# cache_valid_time を持たない apt タスクになってしまう。
+- name: リポジトリを追加したときだけ apt インデックスを更新する
+  ansible.builtin.apt:
+    update_cache: true
+  when: (docker_keyring is changed) or (docker_sources is changed)
+
+- name: docker-ce 系を入れる
+  ansible.builtin.apt:
+    name: "{{ docker_packages }}"
+    state: present
+
+- name: docker を有効化して起動する
+  ansible.builtin.systemd:
+    name: docker
+    enabled: true
+    state: started
+  # --check では直前の apt が実際には導入しないため、docker.service が無くて
+  # 失敗する。本適用では実行される。
+  when: not ansible_check_mode
+
+# 実態には /etc/docker/daemon.json が無い（ログ上限は compose 側の
+# logging でコンテナごとに設けている）。ここで作らない理由:
+# - ホスト全体の既定を変えると、compose の logging とのどちらが効くか
+#   分かりにくくなる（実態に合わせて触らない）。
+# - daemon.json を入れると docker の再起動が必要になり、コンテナが一瞬止まる。
+# 代わりに「実態とずれていないこと」だけを見えるようにする。
+- name: /etc/docker/daemon.json の有無を確認する（実態は無し）
+  ansible.builtin.stat:
+    path: /etc/docker/daemon.json
+  register: docker_daemon_json
+
+- name: daemon.json がある場合の注意
+  ansible.builtin.debug:
+    msg:
+      - "/etc/docker/daemon.json があります（実態には無いファイル）。"
+      - "ログの上限は compose.production.yaml の logging で設定済みです。"
+      - "ホスト既定を変える意図なら、README「実態と違うまま残した点」を更新してください。"
+  when: docker_daemon_json.stat.exists
+
+# バージョンは実態との突き合わせ用（README に実測値を書いてある）。
+# 未導入ホストで --check したときにここで止まらないよう failed_when: false。
+- name: docker と compose の版を取得する
+  ansible.builtin.command:
+    cmd: "{{ item }}"
+  loop:
+    - docker --version
+    - docker compose version
+  loop_control:
+    label: "{{ item }}"
+  register: docker_versions
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: docker と compose の版
+  ansible.builtin.debug:
+    # 未導入なら空文字になる（failed_when: false のため）。
+    msg: "{{ docker_versions.results | map(attribute='stdout') | map('trim') | list }}"

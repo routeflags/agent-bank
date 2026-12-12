@@ -1,0 +1,60 @@
+---
+# --- unattended-upgrades ---
+# 実態: 有効（20auto-upgrades）。ただし自動再起動なし・旧カーネル自動削除なし。
+- name: unattended-upgrades を入れる
+  ansible.builtin.apt:
+    name: "{{ common_unattended_package }}"
+    state: present
+  when: os_unattended_upgrades_enable | bool
+
+- name: 自動更新を有効にする（20auto-upgrades）
+  ansible.builtin.template:
+    src: 20auto-upgrades.j2
+    dest: "{{ common_auto_upgrades_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: os_unattended_upgrades_enable | bool
+
+- name: 自動再起動と旧カーネル自動削除を止める（99lamprey-unattended-upgrades）
+  ansible.builtin.template:
+    src: 99lamprey-unattended-upgrades.j2
+    dest: "{{ common_unattended_conf_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: os_unattended_upgrades_enable | bool
+
+# 書いただけで効いていない、を防ぐ。apt-config dump は apt の設定を
+# マージした後の値を出す（50unattended-upgrades との合成結果が見える）。
+- name: 自動更新の実効値を取得する
+  ansible.builtin.command:
+    cmd: apt-config dump {{ item.key }}
+  loop:
+    - { key: "APT::Periodic::Update-Package-Lists", expect: '"1"' }
+    - { key: "APT::Periodic::Unattended-Upgrade", expect: '"1"' }
+    - { key: "Unattended-Upgrade::Automatic-Reboot", expect: '"false"' }
+    - { key: "Unattended-Upgrade::Remove-Unused-Kernel-Packages", expect: '"false"' }
+  loop_control:
+    label: "{{ item.key }}"
+  register: common_apt_config
+  changed_when: false
+  check_mode: false
+  when: os_unattended_upgrades_enable | bool
+
+- name: 自動更新の実効値が意図どおりであること
+  ansible.builtin.assert:
+    that:
+      - item.item.expect in item.stdout
+    fail_msg: >-
+      {{ item.item.key }} が {{ item.item.expect }} になっていません
+      （{{ item.stdout | default('n/a') }}）。apt の設定ファイルの読み込み順を
+      確認してください（このロールは 20auto-upgrades と
+      99lamprey-unattended-upgrades を書く）。
+    quiet: true
+  loop: "{{ common_apt_config.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.key }}"
+  when:
+    - os_unattended_upgrades_enable | bool
+    - not ansible_check_mode

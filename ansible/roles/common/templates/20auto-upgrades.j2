@@ -1,0 +1,11 @@
+// {{ ansible_managed }}
+//
+// 実態（Issue #181 の棚卸し）: unattended-upgrades は有効。
+// この 2 行が「パッケージ一覧を 1 日 1 回更新し、セキュリティ更新を自動適用する」
+// の実体。unattended-upgrades パッケージ同梱の既定と同じ内容を、既定に頼らず
+// 明示的に持つ（読めば分かる状態にするため）。
+//
+// 「どの更新を自動で入れるか」は 50unattended-upgrades（パッケージ同梱）の
+// Allowed-Origins が正本で、ここでは触らない（実態どおり）。
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";

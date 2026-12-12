@@ -1,0 +1,120 @@
+---
+# OS ベースライン（Ubuntu 26.04）— 本番の実態を再現する。
+#
+# ここにあるのは「いま動いているサーバーと同じ状態に収束させる」ためのもの。
+# 実態が望ましくない箇所は、望ましくない理由と将来の直し方をその場の
+# コメントに書いてある（README「7. OS 実態の再現」と
+# 「実態と違うまま残した点・未対応事項」が対応表）。
+
+# --- apt ---
+- name: apt インデックスを更新する
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+
+# 実態: 未適用の更新が 24 件あり、reboot-required が立っている（カーネル
+# 7.0.0-38 で稼働、42/43/44/48 が導入済み）。os_upgrade=true で流すと
+# その 24 件が適用される。再起動はしない（下の unattended-upgrades と同じ方針
+# で、再起動のタイミングはオーナーが決める）。
+- name: インストール済みパッケージを安全に更新する
+  ansible.builtin.apt:
+    upgrade: safe
+    # 旧カーネルは消さない（切り戻し先を残す。実態と同じ）。
+    autoremove: false
+  when: os_upgrade | bool
+
+- name: 運用に必要なパッケージを入れる
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - cron
+      - curl
+      - rsync
+      - ufw
+    state: present
+
+# --- タイムゾーン ---
+# community.general.timezone は使わない（ansible-core だけで動かす方針）。
+# 現在値を読んで、違うときだけ設定する（2 回目は changed にならない）。
+- name: ゾーン情報があることを確認する
+  ansible.builtin.stat:
+    path: "/usr/share/zoneinfo/{{ common_timezone }}"
+  register: common_zoneinfo
+
+- name: タイムゾーン名が実在することを確かめる
+  ansible.builtin.assert:
+    that:
+      - common_zoneinfo.stat.exists
+    fail_msg: >-
+      /usr/share/zoneinfo/{{ common_timezone }} がありません。
+      タイムゾーン名（tzdata の表記）を確認してください。
+    quiet: true
+
+- name: 現在のタイムゾーンを取得する
+  ansible.builtin.command:
+    cmd: timedatectl show -p Timezone --value
+  register: common_timezone_now
+  changed_when: false
+  # 読み取りだけなので --check でも実行する（下の when が値を見るため）。
+  check_mode: false
+
+- name: タイムゾーンを {{ common_timezone }} にする
+  ansible.builtin.command:
+    cmd: timedatectl set-timezone {{ common_timezone }}
+  when: common_timezone_now.stdout | trim != common_timezone
+
+# --- 時刻同期（chrony） ---
+# 実態: chrony が入っていて有効、systemd-timesyncd は未導入。
+# chrony は systemd-timesyncd と排他（両方 NTP を取ろうとすると片方が空回りする）。
+# 実態は timesyncd が入っていないので、入った状態のホストに当てるときは
+# apt が競合を解消する（下の停止タスクは保険）。
+- name: chrony を入れる
+  ansible.builtin.apt:
+    name: "{{ common_chrony_package }}"
+    state: present
+
+- name: chrony を有効化して起動する
+  ansible.builtin.systemd:
+    name: chrony
+    enabled: true
+    state: started
+  # --check では直前の apt が実際には導入しないため、ユニットが見つからず
+  # 失敗する（未導入ホストに --check を流したとき）。本適用では実行される。
+  when: not ansible_check_mode
+
+# 未導入なら何もしない（実態がこれ）。入っているホストに当てたときだけ
+# 止める。放置すると chrony と NTP を取り合う。
+- name: systemd-timesyncd のユニット定義があるか確認する
+  ansible.builtin.stat:
+    path: /lib/systemd/system/systemd-timesyncd.service
+  register: common_timesyncd_unit
+
+- name: systemd-timesyncd を止めて自動起動を外す（入っている場合のみ）
+  ansible.builtin.systemd:
+    name: systemd-timesyncd
+    enabled: false
+    state: stopped
+  when: common_timesyncd_unit.stat.exists
+
+- name: 時刻同期の現状を表示する
+  ansible.builtin.command:
+    cmd: timedatectl show -p Timezone -p NTP --value
+  register: common_time_state
+  changed_when: false
+  check_mode: false
+
+- name: 時刻同期の現状
+  ansible.builtin.debug:
+    msg: "タイムゾーン / NTP: {{ common_time_state.stdout_lines | join(' / ') }}"
+
+# --- swap（/swapfile） ---
+# 実態: /swapfile 2GiB + /etc/fstab の 1 行。
+# swap.yml に分けてあるのは、systemd 無しのコンテナでも単体で実行して
+# 冪等性を確かめられるようにするため。
+- name: swap（/swapfile）
+  ansible.builtin.import_tasks: swap.yml
+
+# --- unattended-upgrades ---
+# 実態: 有効（20auto-upgrades）。自動再起動なし・旧カーネル自動削除なし。
+- name: unattended-upgrades
+  ansible.builtin.import_tasks: unattended.yml

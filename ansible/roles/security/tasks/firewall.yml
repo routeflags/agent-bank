@@ -1,0 +1,90 @@
+---
+# UFW（実態: 22/80/443 を許可、incoming は deny、それ以外は閉じている）。
+#
+# 原則: 既存ルールは削除しない（ufw reset / delete は使わない）。
+# 締め出しを避けるため、SSH ポートが許可リストにあることを確かめてから有効化する。
+
+- name: 現行の UFW 状態を取得する（読み取りのみ）
+  ansible.builtin.command:
+    cmd: ufw status verbose
+  register: ufw_status
+  changed_when: false
+  failed_when: false
+  # 下の when がこの出力を見るので --check でも実行する。
+  check_mode: false
+
+- name: 現行の UFW ルール
+  ansible.builtin.debug:
+    msg: "{{ ufw_status.stdout_lines | default(['（ufw 未導入、または読めませんでした）']) }}"
+
+- name: SSH ポートが許可リストに入っていることを確かめる
+  ansible.builtin.assert:
+    that:
+      - ufw_ssh_port | int in (ufw_allowed_ports | map('int') | list)
+    fail_msg: >-
+      ufw_ssh_port（{{ ufw_ssh_port }}）が ufw_allowed_ports に入っていません。
+      UFW を有効化すると SSH が切れるため中止します。
+    quiet: true
+
+# --check でも黙って何もしないのではなく、「変わる」と見える形にするため、
+# command ではなく現在値を見てから実行する。
+- name: 着信の既定を拒否にする（まだ deny でないときだけ）
+  ansible.builtin.command:
+    cmd: ufw default deny incoming
+  when:
+    - ufw_enable | bool
+    - "'Default: deny (incoming)' not in (ufw_status.stdout | default(''))"
+
+- name: 発信の既定を許可にする（まだ allow でないときだけ）
+  ansible.builtin.command:
+    cmd: ufw default allow outgoing
+  when:
+    - ufw_enable | bool
+    - "'allow (outgoing)' not in (ufw_status.stdout | default(''))"
+
+# 既存ルールはそのまま（"Skipping adding existing rule" が返るだけ）。
+- name: 必要なポートを許可する（既存ルールは削除しない）
+  ansible.builtin.command:
+    cmd: ufw allow {{ item }}/tcp
+  loop: "{{ ufw_allowed_ports + ufw_extra_ports }}"
+  register: ufw_allow
+  # 既にあるルールに対しては ufw が "Skipping adding existing rule" を返す。
+  # これで「2 回目は changed 0」が成立する（ufw 側に問い合わせるので、
+  # /etc/ufw を推測で読むより確実）。
+  changed_when: "'Skipping adding existing rule' not in (ufw_allow.stdout | default('') ~ ufw_allow.stderr | default(''))"
+  when: ufw_enable | bool
+
+- name: UFW を有効化する（未だ有効でないときだけ）
+  ansible.builtin.command:
+    cmd: ufw --force enable
+  when:
+    - ufw_enable | bool
+    - "'Status: active' not in (ufw_status.stdout | default(''))"
+
+- name: 設定後の UFW 状態を取得する
+  ansible.builtin.command:
+    cmd: ufw status verbose
+  register: ufw_final
+  changed_when: false
+  check_mode: false
+  when: ufw_enable | bool
+
+# 有効化した後に、意図したポートが入っていることを実物で確かめる。
+- name: 許可したポートが実際に入っていること
+  ansible.builtin.assert:
+    that:
+      # ufw status は 1 行 1 ルールで "22/tcp  ALLOW IN  Anywhere" の形。
+      # 行頭一致で見る（2222/tcp を拾わないように）。
+      - ufw_final.stdout_lines | default([])
+        | select('match', '^' ~ (ufw_ssh_port | string) ~ '/tcp') | list | length > 0
+    fail_msg: >-
+      UFW の状態に {{ ufw_ssh_port }}/tcp が見当たりません。
+      `ufw status verbose` を確認してください（SSH が切れる前に止めています）。
+    quiet: true
+  when:
+    - ufw_enable | bool
+    - not ansible_check_mode
+
+- name: UFW 結果
+  ansible.builtin.debug:
+    msg: "{{ ufw_final.stdout_lines | default([]) }}"

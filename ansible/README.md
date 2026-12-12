@@ -2,18 +2,32 @@
 
 `script/vps_bootstrap.sh` で一度作った VPS（`153.126.189.79`）を、
 **冪等に再適用できる形**で管理するための構成。Issue #121 の派生と、
-本番で手作業した変更の収束（Issue #156 を含む）。
+本番で手作業した変更の収束（Issue #156 / #181 を含む）。
+
+## この構成の立場（Issue #181）
+
+**「IaC と実態のどちらに寄せるか」を選ばない。実態（いま動いているサーバー）を
+ansible で再現できる状態にする。**
+
+- 実態に合わせて ansible を書く（縮小・理想化をしない）。
+- 実態が望ましくない箇所は、**隠さず ansible に明示したうえで**
+  「望ましくない理由」と「将来こう直す」をコードのコメントに残す。
+- 実態と違うまま残した点・未対応事項は 15 章に一覧にする（勝手に導入しない）。
 
 | playbook | 責務 | 触るもの |
 |---|---|---|
-| `playbooks/site.yml` | OS ベースライン + 秘密ファイルの収束 + マルウェア対策 | apt、Docker、UFW（22/80/443）、`~/.env` と `~/.sudo_pass`、ClamAV / rkhunter |
-| `playbooks/app.yml` | アプリの反映 | rsync 転送、`.env`、Caddyfile の 1 行、`compose up`、ヘルス、スモーク |
+| `playbooks/site.yml` | OS 実態の再現 + 秘密ファイルの収束 + マルウェア対策 | apt、chrony、タイムゾーン、swap、unattended-upgrades、docker-ce、UFW、SSH、バックアップ cron、`~/.env` と `~/.sudo_pass`、ClamAV / rkhunter |
+| `playbooks/app.yml` | アプリの反映 | rsync 転送、`.env`、Caddyfile、`compose build/up`、`REVISION`、ヘルス、スモーク |
 | `playbooks/rotate_sudo.yml` | sudo パスワードのローテーション（**明示実行のみ**） | `ubuntu` の OS パスワード、`~/.sudo_pass` |
 
-ロール（`roles_path = roles`、playbook からは `include_role` で呼ぶ）。
+ロール（`roles_path = roles`、`site.yml` から `roles:` / `import_role` で呼ぶ）。
 
 | role | 役割 | 呼び出し元 |
 |---|---|---|
+| `roles/common` | apt、タイムゾーン（Asia/Tokyo）、chrony、2GiB swap、unattended-upgrades | `site.yml`（タグ `common`） |
+| `roles/docker` | docker-ce 系を公式リポジトリ（keyring + deb822）から導入 | `site.yml`（タグ `docker`） |
+| `roles/security` | UFW（22/80/443）と SSH の明示化（drop-in + `SSHD_OPTS`） | `site.yml`（タグ `security`） |
+| `roles/backup` | `/etc/cron.d/agent-bank-backup` と logrotate | `site.yml`（タグ `backup`） |
 | `roles/secrets` | `~/.env` の権限、`~/.sudo_pass` の作成、`ROOT_PASSWORD` 行の削除、ローテーション | `site.yml`（タグ `secrets`）、`rotate_sudo.yml` |
 | `roles/malware` | ClamAV（週次）と rkhunter（日次）、systemd timer、logrotate | `site.yml`（タグ `malware`） |
 
@@ -56,23 +70,23 @@
 ```bash
 cd ansible
 
-# 1) OS ベースライン + 秘密ファイルの収束 + マルウェア対策
+# 1) OS 実態の再現 + 秘密ファイルの収束 + マルウェア対策
 ansible-playbook playbooks/site.yml --check --diff
 ansible-playbook playbooks/site.yml
 
-# 2) アプリ反映（ドメイン未設定 = 現行の HTTP 運用のまま）
+# 2) アプリ反映
 ansible-playbook playbooks/app.yml --check     # --diff は付けない（下の注意）
 ansible-playbook playbooks/app.yml
 
-# 3) ドメイン確定後（HTTPS 化）
-ansible-playbook playbooks/app.yml \
-  -e app_domain=example.com -e force_ssl=true
-
-# 4) 一部だけ適用する（site.yml のタグ）
-ansible-playbook playbooks/site.yml --tags secrets --check --diff
+# 3) 一部だけ適用する（site.yml のタグ）
+ansible-playbook playbooks/site.yml --tags common   --check --diff
+ansible-playbook playbooks/site.yml --tags docker   --check --diff
+ansible-playbook playbooks/site.yml --tags security --check --diff
+ansible-playbook playbooks/site.yml --tags backup   --check --diff
+ansible-playbook playbooks/site.yml --tags secrets  --check --diff
 ansible-playbook playbooks/site.yml --tags malware  --check --diff
 
-# 5) sudo パスワードのローテーション（明示。5 章を必ず読む）
+# 4) sudo パスワードのローテーション（明示。5 章を必ず読む）
 ansible-playbook playbooks/rotate_sudo.yml -e rotate_sudo_confirm=true
 ```
 
@@ -83,23 +97,32 @@ ANSIBLE_CONFIG=ansible/ansible.cfg ansible-playbook -i ansible/inventory \
   ansible/playbooks/app.yml
 ```
 
+> **タグについて（2026-12 修正）。** 以前は `roles/secrets` / `roles/malware` を
+> `include_role`（動的）で呼んでいたため、`--tags secrets` を付けても
+> **中のタスクが 1 つも実行されなかった**（タグは動的 include の先まで継承
+> されない。2.17 / 2.22 の両方で再現）。現在は `import_role`（静的）にしてある。
+> `--tags malware --list-tasks` で 29 タスクが見えることで確かめられる。
+
 ### よく使うスイッチ
 
 | 変数 | 既定 | 意味 |
 |---|---|---|
-| `app_domain` | `""` | 空なら HTTP 運用。FQDN を入れると Caddy が自動 HTTPS |
-| `force_ssl` | `false` | Rails の `force_ssl` + Cookie `secure`。**`app_domain` 必須**（誤設定は playbook が拒否） |
-| `admin_allowed_ips` | `""` | 管理画面の IP 許可リスト（#120） |
-| `app_build` | `true` | `docker compose build web` をやるか |
+| `app_domain` | `rakuichi-rakumon.jp` | Caddy のサイトアドレス。空にすると HTTP 運用に戻る |
+| `force_ssl` | `true` | Rails の `force_ssl` + Cookie `secure`。**`app_domain` 必須**（誤設定は playbook が拒否） |
+| `admin_allowed_ips` | `""` | 管理画面の IP 許可リスト（#120）。**未対応事項**（15 章） |
+| `app_build` | `true` | `docker compose build web worker` をやるか |
 | `smoke_enabled` | `true` | `script/smoke_check.rb` を回すか |
-| `os_upgrade` | `true` | apt の安全な更新をやるか |
+| `os_upgrade` | `true` | apt の安全な更新をやるか（実態は未適用 24 件・reboot-required） |
+| `os_swap_enable` | `true` | `/swapfile`（2GiB）を用意するか |
+| `os_unattended_upgrades_enable` | `true` | unattended-upgrades を有効にするか |
 | `ufw_enable` | `true` | UFW を触るか |
 | `sudo_secrets_manage` | `true` | `~/.env` / `~/.sudo_pass` の収束をやるか |
 | `sudo_pass_overwrite` | `false` | vault と `~/.sudo_pass` が食い違うとき上書きするか（既定は「せずに止まる」。`roles/secrets/defaults`） |
 | `malware_enabled` | `true` | ClamAV / rkhunter を適用するか |
 
-既定値は `inventory/group_vars/all/vars.yml`。ロール固有の調整値
-（スキャン対象・スケジュール等）は `roles/*/defaults/main.yml`。
+スイッチは `inventory/group_vars/all/vars.yml`。ロール固有の調整値
+（タイムゾーン、swap サイズ、SSH の値、バックアップの時刻など）は
+`roles/*/defaults/main.yml`。
 
 ---
 
@@ -342,6 +365,17 @@ Ubuntu 26.04 向けに移植したもの。差分は次のとおり。
 > 時間帯なら `site.yml --tags secrets` を先に流し、`--tags malware` を夜間に流す。
 > 走ってしまった場合の停止: `sudo systemctl stop agent-bank-clamav-scan.service`。
 
+### `--check` での挙動
+
+`--check` では `apt` が実導入しないため、導入後にしか存在しないものを触るタスク
+（`freshclam` の起動、`/var/lib/clamav` の確認、`/etc/rkhunter.conf` の編集、
+logrotate の検証、timer の起動）は `when: not ansible_check_mode` で外してある。
+理由はそれぞれのタスクのコメントに書いた。外さないと、未導入のホストに
+`--check` を流したときに「対象ファイルが無い」で止まる（実際に踏んだ）。
+
+ClamAV の DB 待ち（`until` + 45 回×20 秒）も同じ理由で外している。
+外さないとドライランが 15 分待ってしまう。
+
 ### スキャン対象と除外
 
 | 変数 | 既定 |
@@ -442,16 +476,212 @@ sudo apt-get purge -y clamav clamav-freshclam rkhunter
 
 ---
 
-## 7. 実行順序と、実行してはいけないタイミング
+## 7. OS 実態の再現（Issue #181 / タグ `common` `docker` `security` `backup`）
+
+本番サーバーで実測した状態（Issue #181 の棚卸し）を、そのまま ansible で作れる
+ようにしたもの。**理想化していない**ので、`--check --diff` の差分は
+「実態とのずれ」ではなく「まだ ansible で管理していなかった分」になる。
+
+```mermaid
+flowchart TD
+    A["site.yml"] --> B["common: apt / Asia-Tokyo / chrony / swap 2GiB / unattended-upgrades"]
+    A --> C["docker: keyring → deb822 → docker-ce 系"]
+    A --> D["security: UFW 22/80/443 + SSH の明示化"]
+    A --> E["backup: cron.d + logrotate"]
+    A --> F["secrets: ~/.env / ~/.sudo_pass"]
+    A --> G["malware: ClamAV / rkhunter"]
+```
+
+### 実測 → どこで再現しているか
+
+| 実測（2026-12） | 再現する場所 | 備考 |
+|---|---|---|
+| Ubuntu 26.04（resolute） | `site.yml` の assert + `docker_suite` | 他 OS は対象外 |
+| Docker は docker-ce 系（`5:29.x-1~ubuntu.26.04~resolute`）、公式リポジトリ `/etc/apt/sources.list.d/docker.sources` + `/etc/apt/keyrings/docker.asc` | `roles/docker` | `docker.io` 分岐は削除。deb822 を実態同等の形で持つ |
+| Compose プラグイン v5.x（`docker compose`） | `roles/docker` | `docker-compose-plugin` |
+| chrony 有効 / systemd-timesyncd 未導入 | `roles/common` | timesyncd は「入っていたら止める」だけ（実態は未導入なので何もしない） |
+| タイムゾーン Asia/Tokyo（`/etc/localtime`） | `roles/common` | 26.04 に `/etc/timezone` は無い |
+| `/swapfile` 2GiB + `/etc/fstab` 1 行 | `roles/common`（`tasks/swap.yml`） | 作成・有効化・fstab を別々に冪等化 |
+| unattended-upgrades 有効・自動再起動なし・旧カーネル自動削除なし | `roles/common`（`tasks/unattended.yml`） | `20auto-upgrades` + `99lamprey-unattended-upgrades` |
+| UFW 22/80/443 のみ許可・incoming deny | `roles/security`（`firewall.yml`） | **既存ルールは消さない**（既存挙動を維持） |
+| SSH は Ubuntu 既定 + `/etc/default/ssh` の `SSHD_OPTS` 1 行でパスワード認証を無効化 | `roles/security`（`ssh.yml`） | 9 章 |
+| `/etc/cron.d/agent-bank-backup`（毎日 18:00 / KEEP=14） | `roles/backup` | 8 章 |
+| `/etc/logrotate.d/agent-bank-backup`（weekly / 8 / compress / copytruncate） | `roles/backup` | 8 章 |
+| web は `127.0.0.1:3000`、mysql / redis 非公開、公開は Caddy の 80/443 | `compose.production.yaml`（変更しない） | 既存のまま |
+| `/etc/docker/daemon.json` は無い（既定） | 何もしない | `roles/docker` は stat して「実態は無い」と表示するだけ |
+
+### 冪等性の根拠（2 回目は changed 0）
+
+「状態を見てから変える」（`stat` / `command` + `changed_when`）と
+「同じ内容なら書かない」（`template` / `copy` / `lineinfile`）だけを使い、
+`ufw reset` や無条件の `--force` は使っていない。
+
+| タスク | 2 回目が changed にならない理由 |
+|---|---|
+| `apt update_cache` + `cache_valid_time: 3600` | キャッシュが新しいうちは何もしない |
+| `apt upgrade: safe` | 適用済みなら 0 件（`--check` では「適用予定」を表示する） |
+| タイムゾーン | `timedatectl show -p Timezone` の現在値と比較し、違うときだけ `set-timezone` |
+| chrony 導入・有効化 | `apt state: present` / `systemd enabled+started` |
+| swapfile 作成 | `command` + `creates`（存在すれば実行しない） |
+| swapfile の権限 | `file mode: 0600`（既に 0600 なら無変化） |
+| swap の有効化 | `swapon --show=NAME` の出力に `/swapfile` があるかで判定 |
+| mkswap | 「作ったときだけ」の条件（既存 swapfile を壊さない） |
+| `/etc/fstab` の swap 行 | `lineinfile`（`^/swapfile\s` の 1 行に収束） |
+| `20auto-upgrades` / `99lamprey-unattended-upgrades` | `template`（内容一致なら書かない） |
+| apt の実効値の確認 | `command` + `changed_when: false`（`apt-config dump`） |
+| Docker の GPG 鍵 | `get_url`（既定 `force: no`。`dest` があれば取りに行かない） |
+| `docker.sources` | `template` |
+| docker-ce 系 | `apt state: present` |
+| apt インデックスの更新 | 鍵 / sources が changed のときだけ |
+| UFW の既定ポリシー | `ufw status verbose` が `deny (incoming)` / `allow (outgoing)` でなければ実行 |
+| UFW の allow | ufw が既存ルールに返す `Skipping adding existing rule` を changed と見なさない |
+| UFW の有効化 | `Status: active` を含むときは実行しない |
+| `sshd_config` の Include | `lineinfile state: present` |
+| `99-lamprey.conf` | `template` + `validate: sshd -t -f %s` |
+| `/etc/default/ssh` の `SSHD_OPTS` | `lineinfile`（実態と同じ行なら無変化） |
+| `SSHD_OPTS` の重複検査 | `grep -c` + `changed_when: false` |
+| バックアップの cron / logrotate | `template` |
+| logrotate の構文検証 | `when: ... is changed` + `changed_when: false` |
+
+`command` を使うタスクは `--check` では実行されない（Ansible の仕様）。
+`--check` で「変わる」と表示されるのは `template` / `lineinfile` / `apt` などの
+宣言的タスクだけになる。
+
+### 実機でしか確かめられないこと
+
+- chrony が実際に NTP 同期すること（コンテナでは `ConditionVirtualization`
+  で起動しない）
+- `swapon /swapfile` が通ること（overlayfs では `Invalid argument`）
+- `SSHD_OPTS` の restart で SSH が切れないこと（実機の 22 番で一度だけ確認する）
+- 2 回目の `site.yml` が `changed=0` になること（サーバー上での最終確認）
+
+---
+
+## 8. バックアップの cron と logrotate（タグ `backup`）
+
+| ファイル | 内容（実態） |
+|---|---|
+| `/etc/cron.d/agent-bank-backup` | `0 18 * * * root cd /opt/agent-bank && KEEP=14 bash script/db_backup.sh >> /var/log/agent-bank/db-backup.log 2>&1` |
+| `/etc/logrotate.d/agent-bank-backup` | `/var/log/agent-bank/db-backup.log { weekly / rotate 8 / compress / copytruncate }` |
+
+- 時刻は**サーバーのローカル時刻**（`common` が Asia/Tokyo を入れる）。
+- ダンプ本体（`/var/backups/agent-bank/db`、世代は `KEEP`）は
+  `script/db_backup.sh` の担当で、このロールは触らない。
+- `copytruncate` にしているのは、cron が毎回同じパスへ `>>` で追記するため
+  （`create` 方式だと古い inode を掴んだままになる）。
+- `missingok` / `notifempty` は実測の内容には無いが、初回実行前
+  （ファイルが無い日）に logrotate がエラーを出さないよう足してある。
+
+```bash
+# 手動で 1 回だけ回す（次回の時刻を待たない）
+sudo bash /opt/agent-bank/script/db_backup.sh
+sudo tail -5 /var/log/agent-bank/db-backup.log
+sudo logrotate --debug /etc/logrotate.d/agent-bank-backup
+```
+
+---
+
+## 9. SSH の明示化（タグ `security`）
+
+### 実態（望ましくない）
+
+| 事実 | 意味 |
+|---|---|
+| `/etc/ssh/sshd_config` は Ubuntu 既定 | `PasswordAuthentication` は「既定 yes」 |
+| `/etc/default/ssh` の `SSHD_OPTS="-oPasswordAuthentication=no"` | **これ 1 行だけ**が実効 no の根拠 |
+| `/etc/ssh/sshd_config.d/` は空 | drop-in は置かれていない |
+| `ubuntu` にパスワードが設定されている（`P`） | 上の 1 行が外れるとパスワードで入れる |
+| fail2ban なし・7 日で `Invalid user` 9909 件 | 総当たりは常時来ている |
+
+**望ましくない理由:**
+
+1. セキュリティ上いちばん重要な設定が `sshd_config` ではなく systemd の
+   `EnvironmentFile` 側にあり、`sshd_config` を読んだだけでは分からない。
+2. `ssh.service` を **restart** しないと `SSHD_OPTS` は反映されない
+   （`reload` は環境変数を読み直さない）。「reload したから大丈夫」が嘘になる。
+3. 同じ意図を 2 か所（`sshd_config` と `SSHD_OPTS`）で持つことになり、
+   片方だけ直すと実態と設定がずれる。
+
+### いま ansible がやること
+
+| 対象 | 内容 |
+|---|---|
+| `/etc/ssh/sshd_config.d/99-lamprey.conf` | `PasswordAuthentication no` / `PermitRootLogin prohibit-password` を template で配置（`validate: sshd -t -f %s`） |
+| `/etc/default/ssh` の `SSHD_OPTS` | **削除せず**実態どおりに固定（`lineinfile`）。消すと今の本番はパスワード認証が既定（=許可）に戻るため |
+| 検証 | `sh -c '. /etc/default/ssh; sshd -t $SSHD_OPTS'` → `sshd -T` で実効値が `passwordauthentication no` / `permitrootlogin prohibit-password` であることを assert |
+| handler | drop-in 変更 → **reload**、`/etc/default/ssh` 変更 → **restart**（順序は handlers の定義順） |
+
+26.04 は 22 番の待ち受けを `ssh.socket`（systemd 側・`Accept=no`）が持つため、
+`ssh.service` の restart で 22 番そのものは閉じない（新規接続はキューされる）。
+
+### 将来こう直す（順序を守る）
+
+```bash
+# 1) drop-in が効いていることを実機で確認する（ansible 適用後）
+ssh ubuntu@153.126.189.79 'sudo sshd -T | grep -E "^(passwordauthentication|permitrootlogin)"'
+# => passwordauthentication no / permitrootlogin prohibit-password
+
+# 2) 鍵だけで入れることを確認する（別ターミナル。パスワードを聞かれないこと）
+ssh -o PreferredAuthentications=publickey ubuntu@153.126.189.79 true
+
+# 3) SSHD_OPTS を空に戻す（roles/security/defaults の ssh_sshd_opts を "" に）
+#    4) site.yml --tags security を流す（drop-in だけで no が維持される）
+
+# 5) 最後に ubuntu のパスワードを無効化する（締め出しリスクがあるので最後）
+ssh ubuntu@153.126.189.79 'sudo passwd -l ubuntu'
+```
+
+`passwd -l` は **handlers で sshd を restart した後**、鍵ログインを確認してから。
+この 1〜5 を済ませるまで `SSHD_OPTS` の行は残す（消すのは 3 以降）。
+
+---
+
+## 10. アプリ反映（`app.yml`）
+
+`script/deploy_production.sh` と同じ流れを ansible にしたもの。今回そろえた点:
+
+| 変更 | 理由 |
+|---|---|
+| rsync の除外に `config/database.yml` | 本番は `DATABASE_URL` 方式で `database.yml` を持たない。ローカルの（開発 DB 向きの）`database.yml` を送ると Rails は `DATABASE_URL` よりそちらを優先する。`deploy_production.sh` と一致させた |
+| rsync の除外に `REVISION` | `--delete` で毎回消えないようにする（下記） |
+| `build web worker` | worker は web と同じ Dockerfile だが別イメージ。web だけ build すると worker が旧コードのまま動き続ける（Issue #181。`deploy_production.sh` 側は先に修正済み） |
+| Caddyfile 変更時は `up -d --force-recreate caddy` | Caddyfile は単一ファイルの bind mount。`restart` では古い inode を掴んだままで、ディスクと runtime がずれる（HTTPS を失った事故の原因） |
+| 稼働 commit を `/opt/agent-bank/REVISION` に書く（health が通ってから） | `.git` を送らないので、サーバー上でどの commit が動いているか分からない。rsync 元の `git rev-parse --short HEAD` を 1 行書く。build や health が失敗したときに「新しい commit が動いている」と嘘をつかないよう、**デプロイが通ってから**書く |
+
+```bash
+# 反映後の確認（サーバー上）
+cat /opt/agent-bank/REVISION
+sudo docker compose -f compose.production.yaml ps
+curl -s -o /dev/null -w '%{http_code}\n' https://rakuichi-rakumon.jp/_health
+```
+
+### Caddyfile の扱い
+
+リポジトリの `Caddyfile` は HTTPS 形（`{$APP_DOMAIN:localhost} {`）で、
+rsync は同じ内容を送る。`app.yml` は `app_domain` の有無に応じて
+サイトアドレス行を 1 行だけ付け外しする（`backrefs` の `lineinfile` なので
+何度流しても同じ結果）。
+
+| `app_domain` | サイトアドレス行 | 結果 |
+|---|---|---|
+| `rakuichi-rakumon.jp`（既定） | `{$APP_DOMAIN:localhost} {` | Caddy が TLS を自動取得し HTTP→HTTPS へ 308 |
+| `""` | `http://{$APP_DOMAIN:localhost} {` | HTTP 運用（証明書なし） |
+
+`app_domain` を空にすると `force_ssl` と矛盾するため、`app.yml` が
+`assert` で止める（`force_ssl=true` は `app_domain` 必須）。
+
+---
+
+## 11. 実行順序と、実行してはいけないタイミング
 
 ### 順序
 
 ```bash
 cd ansible
-ansible-playbook playbooks/site.yml --check --diff   # 1. 差分確認
-ansible-playbook playbooks/site.yml                  # 2. 適用
-ansible-playbook playbooks/app.yml --check           # 3. アプリの差分確認
-ansible-playbook playbooks/app.yml                   # 4. 適用
+ansible-playbook playbooks/site.yml --check --diff   # 1. OS 側の差分確認
+ansible-playbook playbooks/site.yml                  # 2. OS 側の適用
+ansible-playbook playbooks/app.yml --check           # 3. アプリの差分確認（diff なし）
+ansible-playbook playbooks/app.yml                   # 4. アプリの適用
 ```
 
 `site.yml` を先に流すのは、`~/.sudo_pass` が正しい状態になってから
@@ -470,32 +700,15 @@ ansible-playbook playbooks/app.yml                   # 4. 適用
 
 ### 初回の `site.yml` は時間がかかる
 
-ClamAV のシグネチャ（数百 MB）の初回ダウンロードを待つため、**5〜15 分**
-かかることがある（最長 15 分待って止まる）。2 回目以降は待たない。
-
-さらに、適用直後に週次スキャンが 1 回走る（6 章の注意）。実行時間を避けたい
-時間帯なら、`--tags secrets` → `--tags malware` の 2 回に分けて流す。
-
----
-
-## 8. Caddyfile の付け外し（重要）
-
-リポジトリの `Caddyfile` は `http://{$APP_DOMAIN:localhost} {` で HTTP 固定の方針を
-維持している。そして `app.yml` の最初のタスクが `rsync --delete` でコードを
-転送するので、**転送のたびに VPS の Caddyfile は HTTP 形に戻る**。
-
-そこで `app.yml` は転送の直後に 1 行だけ差し替える。
-
-| `app_domain` | Caddyfile のサイトアドレス行 | 結果 |
-|---|---|---|
-| `""` | `http://{$APP_DOMAIN:localhost} {` | 現行どおり HTTP |
-| `example.com` | `{$APP_DOMAIN:localhost} {` | Caddy が TLS 証明書を自動取得し HTTP→HTTPS に 308 |
-
-`-e app_domain=...` を外して再実行すれば HTTP 形に戻る（冪等）。
+- ClamAV のシグネチャ（数百 MB）の初回ダウンロードを待つため **5〜15 分**。
+- 適用直後に週次スキャンが 1 回走りうる（6 章）。避けたい時間帯なら
+  `--tags secrets` → `--tags malware` に分ける。
+- `os_upgrade: true` なので、実態の**未適用 24 件**がここで適用される
+  （再起動はしない。`reboot-required` は残る）。
 
 ---
 
-## 9. 本番で実行する前に（`--check --diff`）
+## 12. 本番で実行する前に（`--check --diff`）
 
 **本番 VPS には、このブランチの内容をまだ適用していない。** 適用は次の順で行う。
 
@@ -504,121 +717,172 @@ cd ansible
 
 # 0) 疎通と、当てる内容の確認
 ansible -m ping app
-ansible-playbook playbooks/site.yml --list-tasks
+ansible-playbook playbooks/site.yml --list-tasks     # タグごとのタスク数も見える
 
 # 1) 秘密ファイルの収束だけを先に確認（差分が「0600」と「1 行削除」だけか）
 ansible-playbook playbooks/site.yml --tags secrets --check --diff
 
-# 2) マルウェア対策の差分（パッケージ・ユニット・ログローテーション）
-ansible-playbook playbooks/site.yml --tags malware --check --diff
-
-# 3) 全体（UFW の差分が想定どおり＝既存ルールを消さないこと）
+# 2) OS 実態の差分（apt / chrony / swap / unattended / docker / UFW / SSH / cron）
 ansible-playbook playbooks/site.yml --check --diff
 
-# 4) 本適用
+# 3) 本適用
 ansible-playbook playbooks/site.yml
 
-# 5) 2 回目が「changed 0」になることを確認（冪等性の実機確認）
+# 4) 2 回目が「changed 0」になることを確認（冪等性の実機確認）
 ansible-playbook playbooks/site.yml
 ```
 
 `--check` で見るべき点:
 
+- デフォルト差分が出るのは **`template` / `lineinfile` / `apt` だけ**であること
 - `~/.env` の差分が **mode の `0600`** だけで、内容の差分が出ないこと
-- `~/.sudo_pass` が「作成」または「無変化」で、**中身が表示されない**こと
-  （`no_log` により `censored` になる）
-- `ROOT_PASSWORD` 行の削除が「1 行削除」だけであること
-- `ufw` が既存ルールを消さず、`22/80/443` の許可だけであること
+  （`no_log` により値は `censored` になる）
+- `/etc/default/ssh` の差分が **`SSHD_OPTS` 行の追加/置換 1 行**だけであること
+- `99-lamprey.conf` が「新規作成」、`sshd_config` の `Include` が「無変化」であること
+- UFW が既存ルールを消さず、`22/80/443` の許可だけであること
+- `/etc/fstab` の差分が `swap` の **1 行追加**だけであること
+- Docker は `docker.io` を入れない（`docker-ce` 系の 5 パッケージ）こと
 - ClamAV / rkhunter のパッケージが「新規導入」、timer が「作成」であること
+
+> `--check` が失敗しうる箇所（どちらも「まだ管理していないホスト」でのみ）:
+> - `roles/docker` の `apt name=docker-ce`: apt のキャッシュに
+>   Docker 公式リポジトリが入っていないと `--check` では解決できない
+>   （実態のホストは導入済みなので通る）。
+> - `/dev/shm` の assert: コンテナ内で `--check` すると Docker 既定の
+>   `noexec` に引っかかる（実機の VM では `rw,nosuid,nodev`）。
 
 ---
 
-## 10. 検証の記録（本番未適用）
+## 13. 検証の記録（本番未適用）
 
-手元（macOS / ansible-core 2.17.14）で実施したもの。
+手元（macOS / ansible-core 2.17.14）と、使い捨ての Ubuntu 26.04
+コンテナ（systemd 起動・`--privileged`）で実施した。**本番 VPS には
+`ansible-playbook` を流していない**（`--syntax-check` まで）。
+
+### 静的検証
 
 ```bash
 cd ansible
-ansible-playbook playbooks/site.yml        --syntax-check   # OK
-ansible-playbook playbooks/app.yml         --syntax-check   # OK
-ansible-playbook playbooks/rotate_sudo.yml --syntax-check   # OK
-ansible-inventory --list                                     # OK
+ANSIBLE_VAULT_PASSWORD_FILE=/tmp/dummy-pass ansible-playbook playbooks/site.yml        --syntax-check   # OK
+ANSIBLE_VAULT_PASSWORD_FILE=/tmp/dummy-pass ansible-playbook playbooks/app.yml         --syntax-check   # OK
+ANSIBLE_VAULT_PASSWORD_FILE=/tmp/dummy-pass ansible-playbook playbooks/rotate_sudo.yml --syntax-check   # OK
+ansible-inventory --list   # OK
 ```
 
-`include_role`（動的）は `--syntax-check` では読まれないため、`roles/*/tasks`
-は静的な `import_role` を使った検証用 playbook でも解析済み。
+タグごとのタスク数（`--list-tasks`。`import_role` 化したので中身も見える）:
 
-追加で、テンプレートの描画と生成物の検証をした（ローカルのみ）。
-
-```bash
-# 描画（描画先は /tmp。リモートには触らない）
-ansible-playbook -i localhost, render.yml   # templates/*.j2
-bash -n <描画した clamav-scan.sh>            # OK
-bash -n <描画した rkhunter-check.sh>         # OK
-
-# clamscan をスタブにして終了コードの扱いを確認
-#   rc=0 -> スクリプト exit 0
-#   rc=1（検知）    -> exit 1
-#   rc=2（異常終了） -> exit 1
-#   存在しないパスは skip され、ログに理由が出る
-#   rc=2 のときログに `ERROR: ... （target=...）` が残る
-```
-
-`roles/secrets` は **localhost で実際に実行**して確かめた（`sudo` はスタブ）。
-
-| シナリオ | 結果 |
+| タグ | タスク数 |
 |---|---|
-| 初回（`~/.env` 664・`ROOT_PASSWORD` あり・`~/.sudo_pass` なし） | `0600`/`0600`/1 行、他のキー（`FOO` `MYSQL_PASSWORD`）は残存、`ROOT_PASSWORD` 行は 0 |
-| 2 回目 | `changed=0`（冪等） |
-| vault と `~/.sudo_pass` が不一致 | 書き換えずに停止し、ファイルは旧値のまま |
-| sudo が通らない値 | `~/.sudo_pass` を削除して停止（`ROOT_PASSWORD` 行は残る） |
-| `-v` 出力 | 秘密の値の出現 0 件 |
+| `common` | 26 |
+| `docker` | 13 |
+| `security` | 21 |
+| `backup` | 7 |
+| `secrets` | 10 |
+| `malware` | 29 |
 
-Ubuntu の実パッケージに対する確認（Docker 上の `ubuntu:24.04`。本番には触れていない）:
+### テンプレートの描画と、本物のツールでの検証
 
-- `clamav` / `clamav-freshclam` / `rkhunter` の導入と `/usr/bin/clamscan` の存在
-- `clamav-daemon` は依存にも推奨にも入らない（`install_recommends` の有無で同じ）
-- `/etc/rkhunter.conf` の `WEB_CMD` は 4 行マッチし、既定の引用符付き値では
-  `rkhunter --update` が `Relative pathname` で失敗する
-- `WEB_CMD=`（空）+ `curl` なら設定検証を通り、実際にダウンロードを試みる
-- `logrotate --debug <単一ファイル>` が通る（ロールの検証タスクと同じ形）
-- 追記した `MAIL-ON-WARNING=` `APPEND_LOG=1` `ALLOW_SSH_ROOT_USER=prohibit-password`
-  を rkhunter が設定エラーにしない
+描画先は `/tmp`（リモートには触らない）。`ubuntu:26.04` のコンテナで検証。
 
+| テンプレート | 検証 | 結果 |
+|---|---|---|
+| `99-lamprey.conf.j2` | `sshd -t` → `sshd -T` | OK / `passwordauthentication no` `permitrootlogin prohibit-password` |
+| `20auto-upgrades.j2` + `99lamprey-unattended-upgrades.j2` | `apt-config dump`（マージ後の実効値） | `Periodic::Unattended-Upgrade "1"` / `Automatic-Reboot "false"` / `Remove-Unused-Kernel-Packages "false"` |
+| `docker.sources.j2` | `apt-get update` + `apt-cache policy` | `docker-ce 5:29.10.2-1~ubuntu.26.04~resolute` / `docker-compose-plugin 5.8.1-…` を解決 |
+| `agent-bank-backup.cron.j2` | 7 フィールド + `bash -n` | OK（`0 18 * * * root …`） |
+| `agent-bank-backup.logrotate.j2` | `logrotate --debug` | OK（weekly / 8 rotations） |
 
-`ansible-lint` は**導入していない**（このリポジトリの依存を増やさない方針）。
+### 使い捨て Ubuntu 26.04 での実行（本番ではない）
+
+`--tags common,security,backup` を 2 回流した結果。
+
+| 回 | 結果 |
+|---|---|
+| 1 回目 | `ok=44 changed=8 failed=0`（SSH の reload / restart まで完走） |
+| 2 回目 | `ok=41 changed=0 failed=0`（`skipped=14`） |
+
+`--tags docker` も同じサンドボックスで本適用した。
+
+| 回 | 結果 |
+|---|---|
+| 1 回目 | `ok=14 changed=5 failed=0`。`/etc/apt/sources.list.d/docker.sources`（deb822）と `/etc/apt/keyrings/docker.asc` が入り、**Docker 29.10.2 / Compose v5.8.1** が入って `docker.service` が `enabled` + `active` |
+| 2 回目 | `ok=13 changed=0 failed=0` |
+| `--check --diff` | `changed=0`（適用済みなので差分なし） |
+
+4 ロールをまとめて適用した状態での `--check --diff` / 本適用も `changed=0`
+（`ok=44` / `ok=53`）。
+
+- 2 回目は 1 点だけ、`chrony` が**コンテナでは起動できない**
+  （unit の `ConditionVirtualization=!container`）ため `changed` が残った。
+  unit の条件を外したサンドボックスでの再実行では `changed=0`。
+  実機（VM）では初回から起動するので同じ状態になる。
+- swap は overlayfs では `swapon` できないため、`swapon` をスタブにして
+  `roles/common/tasks/swap.yml` だけを 2 回実行 → **`changed=5` → `changed=0`**。
+  `/swapfile`（0600）、`/etc/fstab` の 1 行、`swapon` の 1 回だけ、を確認。
+- rsync の除外（`config/database.yml` / `REVISION`）は `rsync --delete` の
+  実挙動で確認: `database.yml` は送られず、`REVISION` は残り、余分なファイルは
+  消える（2 回目は `CHANGED:` 0 件）。
+
+### 途中で見つけて直したもの
+
+| 見つけた問題 | 対応 |
+|---|---|
+| `include_role` に付けたタグが中のタスクに継承されず、`--tags secrets` / `--tags malware` が**何も実行していなかった**（2.17 / 2.22 で再現） | `import_role`（静的）に変更。`--tags malware --list-tasks` で 29 タスクが見えることを確認 |
+| `--check` で「apt がまだ導入していないファイル」を触って失敗（rkhunter.conf / logrotate の検証 / freshclam / timer） | `when: not ansible_check_mode` を付け、理由をコメントに残した |
+| `--check` で ClamAV の DB 待ちが 45 回リトライ（15 分）していた | 同上 |
 
 ### 実機でしか確認できないこと（未実施）
 
-- `systemd-analyze verify` によるユニット定義の検証（サーバー上で実施）
-- freshclam の初回ダウンロード時間と、`MemoryMax` が実際に効くか
-- rkhunter の初回 `--propupd` と日次チェックの所要時間（3 vCPU）
-- SSH 越しの `sudo -k -S -p '' true` が想定どおり通るか（`~/.sudo_pass` の収束時）
-- 2 回目の `site.yml` が `changed=0` になること（冪等性）
+- `systemd-analyze verify` によるユニット定義の検証
+- freshclam の初回ダウンロード時間、`MemoryMax` が実際に効くか
+- SSH 越しの `sudo -k -S -p '' true`（`~/.sudo_pass` の収束時）
+- `sshd` の restart でセッションが切れないこと
+- 本番での 2 回目 `changed=0`
 
 ---
 
-## 11. ドメイン確定後の手順
+## 14. ドメイン確定後の手順
 
 オーナー向けの手順書は [`documents/guides/domain_setup.md`](../documents/guides/domain_setup.md)。
 ドメイン取得 → DNS → パケットフィルタ → `app_domain` 指定で反映 → `force_ssl=true`、の順。
+現行は `app_domain: rakuichi-rakumon.jp` / `force_ssl: true` で運用中。
 
 ---
 
-## 12. 既知の制限
+## 15. 実態と違うまま残した点・未対応事項
 
-- Docker の導入は Ubuntu の `docker.io` + `docker-compose-v2`。Docker 公式リポジトリ
-  （最新版）は使わない。既に Docker が入っていれば何もしない。
-- UFW は「許可を足す」だけで、削除・`reset` はしない（SSH 締め出し防止）。
-- `docker compose` は `command` で呼んでいるので `--check` では実行されない
-  （表示だけ）。実際の差分確認は `--diff` と `docker compose config` を併用する。
-- `roles/secrets` は `~/.env` と `~/.sudo_pass` だけを見る。`/opt/agent-bank/.env`
-  （アプリの秘密）は `app.yml` の担当で、こちらは権限を触らない。
-- マルウェア対策のスキャン対象は**アプリのアップロード領域だけ**。`/home` や
-  `/tmp` は対象外（jimlux 版は含めていたが、1.9GB / 3 vCPU では週次で
-  終わらないため外した）。必要なら `malware_scan_paths` に足す。
-- `ansible-lint` は未導入。lint ルールではなく README とレビューで担保している。
-- `vault_sudo_password` の更新は人手（playbook は vault を書き換えない）。
-  書き忘れは `site.yml` の `assert` が止める。
-- メール通知は無い。検知は `systemctl --failed` とログで見る。
+### ansible が実態に足す差分（適用すると変わる点）
 
+| 変わること | なぜ許容するか |
+|---|---|
+| `/etc/ssh/sshd_config.d/99-lamprey.conf` を新設 | 意図を disk に書くため（実効値は変わらない）。9 章 |
+| `/etc/default/ssh` の行を `SSHD_OPTS="-oPasswordAuthentication=no"` に正規化 | 実態が同じ形なら無変化。違う形なら 1 回だけ変わる |
+| `/etc/apt/apt.conf.d/20auto-upgrades` をコメント付きで書き直す | 設定値は同じ（`"1"` / `"1"`） |
+| `99lamprey-unattended-upgrades` を新設 | 実態の「自動再起動なし・旧カーネル削除なし」を明示するため |
+| `/etc/logrotate.d/agent-bank-backup` に `missingok` / `notifempty` | 初回実行前に logrotate がエラーを出さないため。結果は同じ |
+| `/opt/agent-bank/REVISION` を新設 | `.git` を送らないので、稼働 commit の手がかりが要る |
+| `docker.sources` をコメント付きの deb822 で書き直す | フィールドは実態と同じ（Types / URIs / Suites / Components / Architectures / Signed-By）。`--diff` で確認してから適用する |
+
+### 未対応（実態のまま。勝手に導入しない）
+
+| 項目 | いまの扱い | 理由 | 将来こう直す |
+|---|---|---|---|
+| fail2ban なし（7 日で `Invalid user` 9909 件） | 入れない | 実態に無い。UFW + 鍵認証で運用している。jimlux 版は fail2ban を入れるが、jail の調整（自分の IP を BAN しない等）に実機検証が要る | `roles/security` に fail2ban を足す。まず `--check` で jail.local の内容を確認してから |
+| `Invalid user` のログ監視なし | 何もしない | 監視基盤が無い | journald の集約か、`lastb` の日次レポート |
+| Docker の build cache 18GB が未管理 | 何もしない | `docker builder prune` は次のビルドを遅くする。実行タイミングは人の判断 | systemd timer で `docker builder prune --keep-storage 5GB` を週次 |
+| journald の容量上限なし | 何もしない | 実態は既定（FS の 10%）。jimlux は `SystemMaxUse` を絞っている | `roles/common` に journald の drop-in を足す（要実測） |
+| `ADMIN_ALLOWED_IPS` が空（管理画面の IP 制限なし） | 変数だけ用意 | オーナーの固定 IP が決まっていない | IP 確定後に `-e admin_allowed_ips=...` で `app.yml` |
+| `ubuntu` に OS パスワードが設定されている | 触らない | パスワード削除は締め出しリスク。実効は鍵のみ | 9 章の 5 番（`passwd -l`）を、鍵ログイン確認後に |
+| `.env` 30 キー / `.env.example` 44 キー | 触らない | 秘密の正本は VPS の `.env`。差分の解消は秘密の棚卸しが必要 | `.env.example` を「実際に使うキー」に整理（秘密は移さない） |
+| `/etc/docker/daemon.json` が無い（ログ上限は compose 側） | 作らない | ホスト既定を変えると docker の再起動が要る（コンテナが一瞬止まる） | ホスト既定で揃えたくなったら daemon.json を管理下に |
+| 未適用更新 24 件・`reboot-required`（2026-12-10〜、稼働 7.0.0-38 / 導入 42/43/44/48） | `os_upgrade: true` で適用するが**再起動しない** | 再起動のタイミングはオーナーが決める（自動再起動なしの方針） | メンテナンス枠で `apt full-upgrade` → `reboot` → スモーク。手順書は未作成 |
+| バックアップ cron は失敗を通知しない | cron のまま | 実態が cron。MTA も無い | systemd timer + `OnFailure=` で `systemctl --failed` に出す |
+| ClamAV のスキャンは週次・アップロード領域のみ | 実態どおり | 1.9GiB / 3vCPU で時間を抑える | 対象を広げるなら夜間 + `MemoryMax` の再調整 |
+| `ansible-lint` 未導入 | 導入しない | このリポジトリの依存を増やさない方針 | CI で回すなら別 Issue |
+
+### 変えないもの（方針）
+
+- UFW は「許可を足す」だけ。`ufw reset` / `delete` は使わない（SSH 締め出し防止）。
+- `/dev/shm` の `noexec` は適用しない（Docker の `/dev/shm` に伝播して
+  アプリが落ちる）。代わりに「`noexec` になっていないこと」を毎回検査する。
+- `compose.production.yaml` / `Caddyfile` / `script/` の本体は触らない。

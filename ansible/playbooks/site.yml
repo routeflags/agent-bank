@@ -1,148 +1,83 @@
-# OS ベースライン（Issue #121）+ 秘密ファイルの収束 + マルウェア対策（Issue #156）
+# OS ベースライン（Issue #121 / #181）+ 秘密ファイルの収束（#156）+ マルウェア対策（#156）
 #
-# やること:
-#   1. Ubuntu であることの確認
-#   2. apt インデックス更新と安全なアップグレード
-#   3. 運用に必要なパッケージ（rsync / curl / ufw 等）
-#   4. Docker が無ければ導入（既にある場合は何もしない）
-#   5. UFW で 22/80/443 を許可して有効化（既存ルールは削除しない）
-#   6. sudo 用の秘密ファイルを収束（~/.env の権限、~/.sudo_pass、ROOT_PASSWORD 行の削除）
-#   7. マルウェア対策（ClamAV 週次スキャン / rkhunter 日次チェック）
+# **方針: 「IaC と実態のどちらに寄せるか」ではなく、実態（いま動いている
+# サーバー）を ansible で再現できる状態にする。**
+# 実態が望ましくない箇所は、隠さず明示したうえで「望ましくない理由」と
+# 「将来こう直す」をコメントに書き出してある（README「7. OS 実態の再現」
+# 「実態と違うまま残した点・未対応事項」）。
+#
+# 構成（jimlux の roles/{common,docker,security,malware} に対応）:
+#   roles/common   apt / タイムゾーン / chrony / swap / unattended-upgrades
+#   roles/docker   docker-ce 系（公式リポジトリ + keyring + deb822）
+#   roles/security UFW（22/80/443）+ SSH の明示化
+#   roles/backup   /etc/cron.d/agent-bank-backup + logrotate
+#   roles/secrets  ~/.env の権限 / ~/.sudo_pass / ROOT_PASSWORD 行の削除
+#   roles/malware  ClamAV（週次）+ rkhunter（日次）
 #
 # 実行（ansible/ 直下）:
 #   ansible-playbook playbooks/site.yml --check --diff
 #   ansible-playbook playbooks/site.yml
 #
-# タグで部分適用できる（依存があるので通常は全部流す）:
-#   ansible-playbook playbooks/site.yml --tags secrets   # 秘密ファイルの収束だけ
-#   ansible-playbook playbooks/site.yml --tags malware   # マルウェア対策だけ
+# タグで部分適用できる:
+#   ansible-playbook playbooks/site.yml --tags common     # apt / 時刻 / swap 等
+#   ansible-playbook playbooks/site.yml --tags docker     # docker-ce 系
+#   ansible-playbook playbooks/site.yml --tags security   # UFW / SSH
+#   ansible-playbook playbooks/site.yml --tags backup     # cron / logrotate
+#   ansible-playbook playbooks/site.yml --tags secrets    # 秘密ファイルの収束
+#   ansible-playbook playbooks/site.yml --tags malware    # マルウェア対策
 #
 # 注意:
-# - UFW を有効化するので、SSH ポートが ufw_ssh_port と一致していることを
-#   tasks 内で検証してから有効化する。
+# - UFW を有効化するので、SSH ポートが ufw_allowed_ports と一致していることを
+#   roles/security 内で検証してから有効化する。
 # - 既存スタック（docker compose の 5 サービス）には触らない。
 # - sudo パスワードの「変更」はこの playbook ではやらない
 #   （playbooks/rotate_sudo.yml を明示実行する）。
 ---
-- name: OS ベースライン（apt / Docker / UFW）
+- name: OS ベースライン（実態の再現）
   hosts: app
   become: true
   gather_facts: true
 
-  tasks:
+  pre_tasks:
     - name: 対象 OS を確認する
       ansible.builtin.assert:
         that:
           - ansible_distribution == 'Ubuntu'
         fail_msg: "Ubuntu 以外は対象外です（検出: {{ ansible_distribution }}）"
         quiet: true
+      # --tags を付けても、対象 OS の確認だけは必ず走らせる。
+      tags: [always]
 
-    - name: 現行の UFW ルールを表示する（読み取りのみ・変更しない）
-      ansible.builtin.command: ufw status verbose
-      register: ufw_status
-      changed_when: false
-      failed_when: false
+  roles:
+    - role: common
+      tags: [common]
+    - role: docker
+      tags: [docker]
+    - role: security
+      tags: [security]
+    - role: backup
+      tags: [backup]
 
-    - name: 現行の UFW ルール
-      ansible.builtin.debug:
-        msg: "{{ ufw_status.stdout_lines | default(['（ufw 未導入）']) }}"
-
-    - name: SSH ポートが許可リストに入っていることを確認する
-      ansible.builtin.assert:
-        that:
-          - ufw_ssh_port | int in (ufw_allowed_ports | map('int') | list)
-        fail_msg: >-
-          ufw_ssh_port（{{ ufw_ssh_port }}）が ufw_allowed_ports に入っていません。
-          UFW を有効化すると SSH が切れるため中止します。
-        quiet: true
-
-    - name: apt インデックスを更新する
-      ansible.builtin.apt:
-        update_cache: true
-        cache_valid_time: 3600
-
-    - name: インストール済みパッケージを安全に更新する
-      ansible.builtin.apt:
-        upgrade: safe
-        autoremove: false
-      when: os_upgrade | bool
-
-    - name: 運用に必要なパッケージを入れる
-      ansible.builtin.apt:
-        name:
-          - ca-certificates
-          - curl
-          - rsync
-          - ufw
-        state: present
-
-    - name: Docker の有無を確認する
-      ansible.builtin.command: docker --version
-      register: docker_version
-      changed_when: false
-      failed_when: false
-
-    - name: Docker を入れる（未導入のときだけ）
-      ansible.builtin.apt:
-        name:
-          - docker.io
-          - docker-compose-v2
-        state: present
-      when: docker_version.rc != 0
-
-    - name: Docker サービスを有効にする
-      ansible.builtin.systemd:
-        name: docker
-        enabled: true
-        state: started
-
-    - name: 着信の既定を拒否にする
-      ansible.builtin.command: ufw default deny incoming
-      changed_when: false
-      when: ufw_enable | bool
-
-    - name: 発信の既定を許可にする
-      ansible.builtin.command: ufw default allow outgoing
-      changed_when: false
-      when: ufw_enable | bool
-
-    - name: 必要なポートを許可する（既存ルールは削除しない）
-      ansible.builtin.command: "ufw allow {{ item }}/tcp"
-      loop: "{{ ufw_allowed_ports + ufw_extra_ports }}"
-      changed_when: false
-      when: ufw_enable | bool
-
-    - name: UFW を有効化する（未だ有効でないときだけ）
-      ansible.builtin.command: ufw --force enable
-      when:
-        - ufw_enable | bool
-        - "'Status: active' not in (ufw_status.stdout | default(''))"
-
-    - name: 設定後の UFW 状態を表示する
-      ansible.builtin.command: ufw status verbose
-      register: ufw_final
-      changed_when: false
-      when: ufw_enable | bool
-
-    - name: UFW 結果
-      ansible.builtin.debug:
-        msg: "{{ ufw_final.stdout_lines | default([]) }}"
-      when: ufw_enable | bool
-
+  tasks:
     # --- 秘密ファイルの収束（documents/ops/secret_handling.md §3 の自動化） ---
     # ローテーション（パスワードの変更）はここではやらない。
     # state の収束だけを冪等に適用する。
+    #
+    # import_role（静的）を使う理由: タグは動的 include の先まで継承されない。
+    # include_role に tags: [secrets] を付けても、中のタスクは --tags secrets で
+    # 実行されない（2.17 / 2.22 で実際に確認した）。README の
+    # 「--tags secrets で収束だけ流す」を成立させるには静的インポートが要る。
     - name: sudo 用の秘密ファイルを収束させる（~/.env / ~/.sudo_pass）
-      ansible.builtin.include_role:
+      ansible.builtin.import_role:
         name: secrets
       when: sudo_secrets_manage | bool
       tags: [secrets]
 
     # --- マルウェア対策（Issue #156） ---
     # 適用はこの playbook から。ただし本番での実行はオーナーが行う
-    # （README「6. マルウェア対策」に --check --diff からの手順を書いてある）。
+    # （README「本番で実行する前に」に --check --diff からの手順を書いてある）。
     - name: マルウェア対策（ClamAV / rkhunter）
-      ansible.builtin.include_role:
+      ansible.builtin.import_role:
         name: malware
       when: malware_enabled | bool
       tags: [malware]

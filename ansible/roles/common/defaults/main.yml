@@ -1,0 +1,34 @@
+---
+# OS ベースライン（Ubuntu 26.04）の調整値。
+#
+# ここに入っている値は「本番でいま動いている状態」の写し（Issue #181 の
+# 棚卸し結果）。実態と違う値を入れたいときは、その理由を README
+# 「実態と違うまま残した点・未対応事項」に書いてから変える。
+# 有効/無効のスイッチは inventory/group_vars/all/vars.yml にある
+# （os_swap_enable / os_unattended_upgrades_enable）。
+
+# --- タイムゾーン ---
+# 実態は Asia/Tokyo。26.04 は /etc/timezone を持たず、/etc/localtime の
+# symlink が正本（timedatectl が張る）。
+common_timezone: Asia/Tokyo
+
+# --- 時刻同期 ---
+# 実態は chrony（有効）。systemd-timesyncd は入っていない。
+# chrony.conf は Ubuntu の既定（ntp.ubuntu.com の pool）のまま触らない。
+# 特定の NTP サーバーに固定する要件が出たらテンプレートを足す。
+common_chrony_package: chrony
+
+# --- swap ---
+# 実態は /swapfile 1 本で 2GiB、/etc/fstab に 1 行。
+# メモリ 1.9GiB のホストで docker build（アセットのプリコンパイル）が
+# OOM で落ちないようにするための保険。
+common_swap_file: /swapfile
+common_swap_size_mb: 2048
+
+# --- unattended-upgrades ---
+# 実態は「有効・自動再起動なし・旧カーネル自動削除なし」。
+common_unattended_package: unattended-upgrades
+# パッケージ同梱のファイル（実態にも存在する）。内容を明示的に持つ。
+common_auto_upgrades_path: /etc/apt/apt.conf.d/20auto-upgrades
+# 自動再起動・カーネル削除の方針（50unattended-upgrades の後に読ませる）。
+common_unattended_conf_path: /etc/apt/apt.conf.d/99lamprey-unattended-upgrades

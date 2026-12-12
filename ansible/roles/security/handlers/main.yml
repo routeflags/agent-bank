@@ -1,0 +1,25 @@
+---
+# SSH のハンドラ。
+#
+# 2 つに分ける理由:
+#   - sshd_config（と drop-in） → **reload** で足りる。既存セッションに影響しない。
+#   - /etc/default/ssh → **restart** が必要。SSHD_OPTS はユニットの
+#     EnvironmentFile から ExecStart に入るため、HUP（reload）では読み直されない。
+#
+# 安全性:
+#   - drop-in は template の validate（sshd -t -f %s）を通ったものだけが置かれる。
+#   - 再起動前に tasks 側で `sh -c '. /etc/default/ssh; sshd -t $SSHD_OPTS'` で
+#     実効設定を検証している。
+#   - 26.04 は 22 番のソケットを ssh.socket（systemd 側）が持っているため、
+#     ssh.service を restart しても 22 番自体は閉じない（新規接続はキューされる）。
+#   - systemd の handlers はこのファイルの定義順に実行される（reload → restart）。
+
+- name: sshd を再読み込みする
+  ansible.builtin.systemd:
+    name: "{{ ssh_service }}"
+    state: reloaded
+
+- name: sshd を再起動する
+  ansible.builtin.systemd:
+    name: "{{ ssh_service }}"
+    state: restarted

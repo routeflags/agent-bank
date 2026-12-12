@@ -1,0 +1,22 @@
+// {{ ansible_managed }}
+//
+// 実態: 自動再起動なし・旧カーネル自動削除なし。
+// 50unattended-upgrades（パッケージ同梱）は
+//   Remove-Unused-Kernel-Packages "true"  ← 既定（旧カーネルを消す）
+//   Automatic-Reboot "false"               ← 既定（再起動しない）
+// なので、実態では片方だけが既定と違う。既定に頼らず両方を明示する。
+//
+// 望ましくない理由:
+// - このホストは 1.9GiB / 3vCPU の 1 台で web / db / redis が同居する。
+//   自動再起動はダウンタイムのタイミングをオーナーから奪う。
+//   再起動は「メンテナンス枠で明示的に行う」運用にしている。
+// - 旧カーネルを消すと切り戻し先が無くなる。現に稼働中カーネル（7.0.0-38）
+//   より新しいカーネルが 3 つ導入されたまま、reboot-required が立っている。
+//
+// 将来こう直す（今はやらない）:
+// - カーネル更新と再起動をメンテナンス手順にまとめ、reboot-required を
+//   監視して通知する（未対応事項。README「実態と違うまま残した点・
+//   未対応事項」に記載）。
+// - その手順ができてから、このファイルを消して既定に戻す。
+Unattended-Upgrade::Automatic-Reboot "false";
+Unattended-Upgrade::Remove-Unused-Kernel-Packages "false";

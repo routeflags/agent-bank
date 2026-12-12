@@ -1,0 +1,21 @@
+# {{ ansible_managed }}
+#
+# 本番 MySQL のダンプを毎日 {{ backup_schedule_label }} に取る。
+#
+# 書式は /etc/cron.d のもの（crontab -e と違い、時刻の後ろに**ユーザー名**が要る）。
+# 時刻はサーバーのローカル時刻（common ロールが Asia/Tokyo を入れる）。
+#
+# 望ましくない点（実態なのでそのまま持つ）:
+#   cron なので、失敗しても通知されない（メールはこのホストで配送していない）。
+#   失敗に気づく手段は、このログと /var/backups/agent-bank/db の中身になる。
+#   将来こう直す: systemd timer + OnFailure のユニットにして、失敗を
+#   systemctl --failed で見えるようにする（malware のスキャンと同じ形）。
+#   README「実態と違うまま残した点・未対応事項」に記載。
+#
+# cron は環境変数を引き継がないため、bash と PATH を明示する
+# （db_backup.sh は bash + pipefail で書かれている）。
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# KEEP は db_backup.sh が読む保持世代数（実態: 14）。
+{{ backup_schedule_minute }} {{ backup_schedule_hour }} * * * root cd {{ app_dir }} && KEEP={{ backup_keep }} bash {{ backup_script }} >> {{ backup_log }} 2>&1

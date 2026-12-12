@@ -1,0 +1,131 @@
+---
+# SSH の明示化。
+#
+# 実態（Issue #181 の棚卸し）:
+#   - /etc/ssh/sshd_config は Ubuntu 既定（PasswordAuthentication は「既定 yes」）
+#   - パスワード認証が実効 no なのは /etc/default/ssh の
+#     SSHD_OPTS="-oPasswordAuthentication=no" の 1 行だけが根拠
+#   - /etc/ssh/sshd_config.d/ は空（drop-in は無い）
+#   - ubuntu にパスワードが設定されている（`passwd -S ubuntu` が `P`）
+#
+# なぜこれが望ましくないか:
+#   - 「パスワードで入れない」という重要な設定が sshd_config ではなく
+#     systemd の EnvironmentFile 側にあり、sshd_config を読んだだけでは分からない。
+#   - ssh.service を restart しないと SSHD_OPTS は反映されない（reload では
+#     環境変数を読み直さない）。つまり「reload したから大丈夫」が嘘になる。
+#   - ユニット起動時の環境変数なので、`sshd -T` を素で叩くと SSHD_OPTS が
+#     乗らず、実効値と違う答えが出る（下の検証で明示的に渡している理由）。
+#   - ubuntu にパスワードがあるので、この 1 行が外れると即座にブルートフォースが
+#     成立する（実測: 7 日で Invalid user 9909 件）。
+#
+# だから両方を ansible 管理下に置く（片方だけ消すと嘘になる）:
+#   1. 意図を sshd_config.d/99-lamprey.conf に書く（設定的な正本）
+#   2. /etc/default/ssh の SSHD_OPTS も実態どおりに固定する（削除しない）
+# 将来こう直す手順（先に 1 が効いていることを確かめてから 2 を空に戻す）は
+# README「9. SSH の明示化」に書いてある。
+
+- name: sshd の drop-in ディレクトリを確かめる
+  ansible.builtin.stat:
+    path: /etc/ssh/sshd_config.d
+  register: ssh_dropin_dir
+
+- name: drop-in ディレクトリが無ければ止める
+  ansible.builtin.assert:
+    that:
+      - ssh_dropin_dir.stat.isdir | default(false)
+    fail_msg: >-
+      /etc/ssh/sshd_config.d がありません（openssh-server の導入状態を確認してください）。
+      drop-in を置けないまま SSH の変更を進めると、設定が読まれないまま
+      「変えたつもり」になります。
+    quiet: true
+
+# Ubuntu 26.04 の sshd_config は 24 行目にこの Include を持っている。
+# 既にあれば changed にならない（重複追記もしない）。
+- name: sshd_config が drop-in を読むことを確かめる
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    line: "Include /etc/ssh/sshd_config.d/*.conf"
+    # sshd は「最初に見つけた値が勝ち」なので、Match より前（先頭）に置く。
+    insertbefore: BOF
+    state: present
+  notify: sshd を再読み込みする
+
+- name: パスワード認証の無効化を drop-in で明示する
+  ansible.builtin.template:
+    src: 99-lamprey.conf.j2
+    dest: "{{ ssh_dropin_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+    # 書いた設定を sshd 自身に読ませてから置く（壊れた drop-in を置かない）。
+    # sshd -t は設定を読むだけで待ち受けは変えない。
+    validate: /usr/sbin/sshd -t -f %s
+  notify: sshd を再読み込みする
+
+# /etc/default/ssh の SSHD_OPTS。
+# 「望ましくないが実態なので管理下に置く」代表例。消すと今の本番では
+# パスワード認証が既定（=許可）に戻るため、必ず drop-in が効いてから空に戻す。
+- name: /etc/default/ssh の SSHD_OPTS を実態どおりに固定する
+  ansible.builtin.lineinfile:
+    path: "{{ ssh_default_file }}"
+    regexp: '^SSHD_OPTS='
+    line: 'SSHD_OPTS="{{ ssh_sshd_opts }}"'
+    state: present
+  notify: sshd を再起動する
+
+# 行が 2 つあると後ろの行が勝ち、先頭を見ている人には読めない。
+# 自動では消さない（意図して足した行かもしれない）ので、検知して止める。
+- name: SSHD_OPTS 行が 1 つだけであることを確かめる
+  ansible.builtin.command:
+    cmd: grep -c '^SSHD_OPTS=' {{ ssh_default_file }}
+  register: ssh_opts_count
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: SSHD_OPTS 行が重複していたら止める
+  ansible.builtin.assert:
+    that:
+      - ssh_opts_count.stdout | int == 1
+    fail_msg: >-
+      {{ ssh_default_file }} に SSHD_OPTS 行が {{ ssh_opts_count.stdout }} 個あります。
+      shell は後ろの行で上書きするため、どちらが効いているか読めません。
+      手作業で足した行を削除してから再実行してください（自動では消しません）。
+    quiet: true
+  # --check では上の lineinfile が書かないので、まだ 0 個のことがある。
+  when: not ansible_check_mode
+
+# 実際に ssh.service が使う値（/etc/default/ssh の SSHD_OPTS）で設定を読ませる。
+- name: SSHD_OPTS を含めた設定が妥当か検証する
+  ansible.builtin.command:
+    cmd: /bin/sh -c '. {{ ssh_default_file }}; exec /usr/sbin/sshd -t $SSHD_OPTS'
+  # rc が 0 でなければこのタスクで止まる（設定が壊れたまま restart させない）。
+  changed_when: false
+  check_mode: false
+
+- name: 実効設定を取得する
+  ansible.builtin.command:
+    cmd: /bin/sh -c '. {{ ssh_default_file }}; exec /usr/sbin/sshd -T $SSHD_OPTS'
+  register: ssh_effective
+  changed_when: false
+  check_mode: false
+
+# 書いたファイルではなく、sshd が実際に採用する値を見る。
+- name: 実効設定が意図どおりであること
+  ansible.builtin.assert:
+    that:
+      - "('passwordauthentication ' ~ ssh_password_authentication) in ssh_effective.stdout"
+      - "('permitrootlogin ' ~ ssh_permit_root_login) in ssh_effective.stdout"
+    fail_msg: >-
+      SSH の実効設定が意図と一致しません。sshd -T の出力を確認してください
+      （passwordauthentication={{ ssh_password_authentication }},
+      permitrootlogin={{ ssh_permit_root_login }} を期待）。
+    quiet: true
+  when: not ansible_check_mode
+
+- name: SSH の主要設定（実効値）
+  ansible.builtin.debug:
+    msg: >-
+      {{ ssh_effective.stdout_lines | default([])
+         | select('match', '^(passwordauthentication|permitrootlogin|kbdinteractiveauthentication|pubkeyauthentication|port) ') | list }}
+  when: not ansible_check_mode

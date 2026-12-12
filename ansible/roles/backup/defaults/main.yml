@@ -1,0 +1,33 @@
+---
+# 本番の DB バックアップ（cron）とログのローテーション。
+#
+# 実態（Issue #181 の棚卸し）:
+#   /etc/cron.d/agent-bank-backup      毎日 18:00（サーバーのローカル時刻 = JST）
+#                                       KEEP=14 で script/db_backup.sh を回す
+#   /etc/logrotate.d/agent-bank-backup weekly / rotate 8 / compress / copytruncate
+#
+# ダンプ本体（/var/backups/agent-bank/db）の世代管理は db_backup.sh の側で
+# 行う（このロールは触らない）。
+
+backup_cron_path: /etc/cron.d/agent-bank-backup
+backup_logrotate_path: /etc/logrotate.d/agent-bank-backup
+
+# cron が実行するスクリプト（app_dir からの相対パス。db_backup.sh は
+# 自分の位置からリポジトリ直下へ cd する）。
+backup_script: script/db_backup.sh
+# 時刻はサーバーのローカル時刻。common ロールが Asia/Tokyo を入れている。
+backup_schedule_minute: "0"
+backup_schedule_hour: "18"
+# 表示用（"18:00"）。テンプレートとタスク名で使う。
+backup_schedule_label: "{{ '%02d:%02d' | format(backup_schedule_hour | int, backup_schedule_minute | int) }}"
+# 保持世代数（db_backup.sh の既定も 14。cron 側を正本にして明示する）。
+backup_keep: 14
+
+# ログの置き場。copytruncate で回すので、書き手（cron）は同じファイルへ
+# 追記し続けてよい。
+backup_log: /var/log/agent-bank/db-backup.log
+backup_log_dir: /var/log/agent-bank
+# /var/log 配下の慣例に合わせる（adm グループはログを読むためのもの）。
+backup_log_group: adm
+# logrotate の世代数。
+backup_logrotate_rotate: 8
