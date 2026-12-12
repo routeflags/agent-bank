@@ -50,6 +50,12 @@ ansible で再現できる状態にする。**
 
 - VPS に SSH 鍵で入れること（`ssh ubuntu@153.126.189.79`）。
   `inventory/hosts.yml` に接続情報がある。
+- **sudo は NOPASSWD**（`roles/security` が `/etc/sudoers.d/90-agent-bank-nopasswd` を置く）。
+  参照実装（jimlux）と同じ方式。ansible の become は sudo のプロンプト検出に
+  頼るが、このサーバーの sudo 出力とは喋合わず
+  `Timeout (12s) waiting for privilege escalation prompt` で失敗するため
+  （Issue #181）。`~/.sudo_pass` は `script/deploy_production.sh` 用に残している
+  （NOPASSWD なら空でも通るが、sudoers を戻したときの保險として維持）。
 - コレクションは不要（`ansible-core` だけで動く。`synchronize` ではなく
   既存の `rsync` を `command` で呼んでいるため）。
 - `ansible.cfg` が `vault_password_file = .vault_pass` を指しているため、

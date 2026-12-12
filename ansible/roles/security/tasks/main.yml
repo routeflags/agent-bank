@@ -6,5 +6,8 @@
 - name: ファイアウォール（UFW）
   ansible.builtin.import_tasks: firewall.yml
 
+- name: sudo の NOPASSWD（ansible の become 用）
+  ansible.builtin.import_tasks: sudoers.yml
+
 - name: SSH の明示化
   ansible.builtin.import_tasks: ssh.yml

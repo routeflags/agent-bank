@@ -1,11 +1,17 @@
 ---
-# SSH と UFW。
+# SSH と UFW と sudo の NOPASSWD。
 #
 # 実態（Issue #181 の棚卸し）:
 #   UFW: 22/80/443 のみ許可・incoming deny、その他は閉じている
 #   SSH: sshd_config は Ubuntu 既定。実効 no の根拠は
 #        /etc/default/ssh の SSHD_OPTS="-oPasswordAuthentication=no" 1 行だけ。
 #        sshd_config.d/ は空。fail2ban は無し。
+#   sudo: NOPASSWD（jimlux の ansible と同じ方式。become のプロンプト検出が
+#        このサーバーの sudo と喋合わないため。tasks/sudoers.yml 参照）。
+
+# --- sudo ---
+security_sudo_nopasswd_user: ubuntu
+security_sudo_nopasswd_path: /etc/sudoers.d/90-agent-bank-nopasswd
 
 # --- UFW ---
 # 許可ポートと有効化のスイッチは inventory/group_vars/all/vars.yml（ufw_*）。

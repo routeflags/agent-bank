@@ -1,0 +1,28 @@
+---
+# sudo の NOPASSWD（jimlux の ansible と同じ方式）。
+#
+# ansible の become は sudo のパスワードプロンプトを検出して送るが、この
+# サーバーの sudo 出力とは喋合わず `Timeout (12s) waiting for privilege
+# escalation prompt` で失敗した（Issue #181）。参照実装（jimlux）も
+# NOPASSWD 前提なので、同じ方式に合わせる。
+#
+# これにより `~/.sudo_pass` を毎回読む必要が無くなり、パスワードがログに
+# 出る経路自体が減る（sudo パスワードの受け渡しは deploy スクリプトの
+# script/lib/sudo_stdin.sh だけになる）。
+
+- name: sudoers に NOPASSWD を置く（対象ユーザーは defaults の変数）
+  ansible.builtin.copy:
+    content: "{{ security_sudo_nopasswd_user }} ALL=(ALL) NOPASSWD:ALL\n"
+    dest: "{{ security_sudo_nopasswd_path }}"
+    owner: root
+    group: root
+    mode: "0440"
+    # 構文が壊れた sudoers を置くと sudo 自体が使えなくなるため、必ず検証する。
+    validate: "visudo -cf %s"
+
+- name: NOPASSWD で sudo が通ることを確かめる（破綻を早期に見つける）
+  ansible.builtin.command: sudo -n id -u
+  register: security_sudo_probe
+  changed_when: false
+  failed_when: security_sudo_probe.stdout | trim != "0"
+  when: not ansible_check_mode
