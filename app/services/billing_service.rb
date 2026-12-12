@@ -18,10 +18,10 @@ class BillingService
   attr_reader :person, :subscription, :usage_record, :listing
 
   # @param person [Person] the user being billed
-  # @param subscription [UserPlanSubscription, nil] active subscription (nil for pay-per-use)
   # @param usage_record [UsageRecord] the usage to bill for
+  # @param subscription [UserPlanSubscription, nil] active subscription (nil for pay-per-use)
   # @param listing [Listing, nil] the listing being used (unit price + seller lookup)
-  def initialize(person:, subscription: nil, usage_record:, listing: nil)
+  def initialize(person:, usage_record:, subscription: nil, listing: nil)
     @person = person
     @subscription = subscription
     @usage_record = usage_record
@@ -49,7 +49,7 @@ class BillingService
   # @return [Hash] breakdown of charges
   def calculate_charges
     base_cost_cents = calculate_base_cost_cents
-    platform_commission_pct = get_platform_commission_rate
+    platform_commission_pct = platform_commission_rate
     platform_commission_cents = (base_cost_cents * platform_commission_pct / 100).floor(2)
     seller_payout_cents = base_cost_cents - platform_commission_cents
 
@@ -84,7 +84,7 @@ class BillingService
   end
 
   # Get the platform commission rate from payment settings.
-  def get_platform_commission_rate
+  def platform_commission_rate
     community_id = person.community_ids.first
     unless community_id
       Rails.logger.warn("[BillingService] Person #{person.id} has no community memberships")
@@ -133,7 +133,7 @@ class BillingService
   def process_subscription_usage(subscription)
     included = BillingConfig.included_tokens(subscription.billing_model.to_sym)
     per_token = BillingConfig.per_token_price_cents(subscription.billing_model.to_sym)
-    platform_commission_pct = get_platform_commission_rate
+    platform_commission_pct = platform_commission_rate
 
     breakdown = nil
     ActiveRecord::Base.transaction do

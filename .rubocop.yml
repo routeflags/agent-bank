@@ -4,11 +4,18 @@ plugins:
 
 inherit_from: .rubocop_todo.yml
 
+# 下の見送り設定（Exclude）を .rubocop_todo.yml の設定と「マージ」する。
+# 既定では同じ cop の設定は置き換えになり、ここで Exclude を書くと
+# ベースライン側の除外まで消えてしまう（既存の Naming/VariableNumber が実際にそうなっていた）。
+inherit_mode:
+  merge:
+    - Exclude
+
 # Double negation is the most convenient way in Ruby to convert any value to boolean. Allow the use of it.
-DoubleNegation:
+Style/DoubleNegation:
   Enabled: false
 
-WordArray:
+Style/WordArray:
   Enabled: false
 
 AllCops:
@@ -49,3 +56,25 @@ Naming/VariableNumber:
 Rails/Delegate:
   Enabled: false
 
+# 既存コードのベースライン（Issue #193）
+#
+# `bundle exec rubocop` を緑に保つための見送り。判断が要る（整形だけでは済まない）
+# offense だけをここに残し、理由を併記する。新規コードの offense はここに足さず、
+# その場で直す。自動修正で済むものは修正済みなので、ここには無い。
+#
+# `.rubocop_todo.yml` 側に置かないのは、あちらが `--auto-gen-config` の
+# 生成物（2022 年に 1.27.0 で生成）で、再生成すると手書きの理由ごと消えるため。
+
+# enforces: template（.rubocop_todo.yml）。`%s` / `%-9s` を `%{name}` /
+# `%<name>-9s` に変えるには format の引数を名前付きに作り替える必要があり、
+# script/ と rake タスクはテストで担保できない。整形だけでは済まないため見送る。
+Style/FormatStringToken:
+  Exclude:
+    - 'lib/tasks/lamprey_demo_personas.rake'
+    - 'script/measure_output_length.rb'
+
+# script/measure_output_length.rb の隣り合う 2 つの `each` は「結果表 → 本文」の
+# 順で出力する。1 ループにまとめると出力順が変わる（＝振る舞いが変わる）ため見送る。
+Style/CombinableLoops:
+  Exclude:
+    - 'script/measure_output_length.rb'

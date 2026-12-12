@@ -96,7 +96,7 @@ module ListingIndexService::Search
           # Force evaluation of the lazy search result
           total = models.total_entries
           DatabaseSearchHelper.success_result(total, models, includes)
-        rescue => e
+        rescue StandardError => e
           # Any Sphinx/connection error — fall back to database search
           Rails.logger.warn("[SphinxAdapter] Sphinx unavailable (#{e.class}: #{e.message}), falling back to DB search")
           DatabaseSearchHelper.fetch_from_db(community_id: community_id,

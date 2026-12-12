@@ -20,15 +20,15 @@ RSpec.describe "出品フロー形状統一", type: :model do
   let(:process_none) { FactoryBot.create(:transaction_process, community_id: community.id, process: "none") }
   let!(:order_shape) do
     FactoryBot.create(:listing_shape, community_id: community.id,
-                      transaction_process_id: process_none.id, name: "order_type")
+                                      transaction_process_id: process_none.id, name: "order_type")
   end
 
   describe "マイグレーション" do
     it "複数紐付けカテゴリ（レガシー12・13相当）を order_type 単一に統一する" do
       legacy_a = FactoryBot.create(:listing_shape, community_id: community.id,
-                                    transaction_process_id: process_none.id, name: "legacy-a")
+                                                   transaction_process_id: process_none.id, name: "legacy-a")
       legacy_b = FactoryBot.create(:listing_shape, community_id: community.id,
-                                    transaction_process_id: process_none.id, name: "legacy-b")
+                                                   transaction_process_id: process_none.id, name: "legacy-b")
       category = FactoryBot.create(:category, community: community)
       CategoryListingShape.create!(category_id: category.id, listing_shape_id: legacy_a.id)
       CategoryListingShape.create!(category_id: category.id, listing_shape_id: legacy_b.id)
@@ -41,7 +41,7 @@ RSpec.describe "出品フロー形状統一", type: :model do
 
     it "shape 自体は削除しない（非破壊）" do
       legacy = FactoryBot.create(:listing_shape, community_id: community.id,
-                                  transaction_process_id: process_none.id, name: "legacy-keep")
+                                                 transaction_process_id: process_none.id, name: "legacy-keep")
       category = FactoryBot.create(:category, community: community)
       CategoryListingShape.create!(category_id: category.id, listing_shape_id: legacy.id)
       CategoryListingShape.create!(category_id: category.id, listing_shape_id: order_shape.id)
@@ -52,7 +52,7 @@ RSpec.describe "出品フロー形状統一", type: :model do
 
     it "単一紐付けカテゴリには触れない（他カテゴリのフローに影響なし）" do
       single_shape = FactoryBot.create(:listing_shape, community_id: community.id,
-                                        transaction_process_id: process_none.id, name: "single")
+                                                       transaction_process_id: process_none.id, name: "single")
       category = FactoryBot.create(:category, community: community)
       CategoryListingShape.create!(category_id: category.id, listing_shape_id: single_shape.id)
 
@@ -64,7 +64,7 @@ RSpec.describe "出品フロー形状統一", type: :model do
 
     it "冪等である（2回実行しても結果は同じ）" do
       legacy = FactoryBot.create(:listing_shape, community_id: community.id,
-                                  transaction_process_id: process_none.id, name: "legacy-idem")
+                                                 transaction_process_id: process_none.id, name: "legacy-idem")
       category = FactoryBot.create(:category, community: community)
       CategoryListingShape.create!(category_id: category.id, listing_shape_id: legacy.id)
       CategoryListingShape.create!(category_id: category.id, listing_shape_id: order_shape.id)

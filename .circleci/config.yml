@@ -217,6 +217,39 @@ jobs:
       - run:
           name: brakeman
           command: bundle exec brakeman -q -z --no-pager
+  # Dockerfile から本番イメージを実際にビルドできるかを検証する（Issue #193）。
+  #
+  # 背景: 2026-12-12 の React 18 反映時に、`docker build` でしか再現しない失敗を
+  # 2 件踏んだ（Node 22 以降の SHASUMS256.txt.asc の署名鍵で gpg が exit 2 /
+  # terser-webpack-plugin が client/package.json に未宣言）。どちらも test / lint
+  # では検出できず、本番デプロイの初回ビルドで落ちた。ここでは失敗の検出だけを目的に
+  # イメージをビルドし、レジストリへの push はしない（--cache-from も使わない）。
+  #
+  # Node はイメージ内で Dockerfile が入れる（22.24.0）。このジョブ自身は Node を
+  # 使わないが、既存 test / lint / security ジョブの NODE_VERSION: 18.16.0 をここに
+  # 持ち込むと本番イメージと世代がずれるため、Dockerfile と同じ 22.24.0 にしておく。
+  #
+  # resource_class は既定の medium のまま。ビルドは setup_remote_docker のエンジン
+  # 側で走り、job コンテナは CLI だけなので small（lint / security と同じ）でも
+  # 足りそうだが、初回実行の所要時間を見てから下げる。
+  #
+  # workflow に branch フィルタが無いので、main への push と PR の両方で実行される。
+  build-image:
+    resource_class: medium
+    docker:
+      - image: cimg/base:2026.11
+        environment:
+          NODE_VERSION: 22.24.0
+    steps:
+      - checkout
+      - setup_remote_docker:
+          docker_layer_caching: false
+      - run:
+          name: docker build
+          # 時間のかかるレイヤ（gem install / npm ci / assets:precompile）で 10 分
+          # 以上無出力になっても落ちないように延ばす。
+          no_output_timeout: 30m
+          command: docker build -f Dockerfile -t agent-bank:ci .
 workflows:
   version: 2
   test:
@@ -224,3 +257,4 @@ workflows:
       - test
       - lint
       - security
+      - build-image
