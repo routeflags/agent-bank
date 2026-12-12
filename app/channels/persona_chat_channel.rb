@@ -107,7 +107,14 @@ class PersonaChatChannel < ApplicationCable::Channel
     )
     Rails.logger.info("[PersonaChatChannel] enqueued session=#{chat_session.id} message=#{message.id}")
   rescue ActiveRecord::RecordInvalid => e
+    # 検証エラー（本文が長すぎる等）は、黙って捨てずにクライアントへ返す。
+    # クライアントは `stream_error` をシステムメッセージとして表示する。
     Rails.logger.error("[PersonaChatChannel] Failed to create message: #{e.message}")
+    transmit(
+      'type' => 'stream_error',
+      'error_type' => 'invalid_message',
+      'error' => e.record.errors.full_messages.join('、')
+    )
   end
 
   private

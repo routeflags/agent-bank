@@ -15,7 +15,14 @@ Rails.application.routes.draw do
     resources :images
   end
 
-  mount Mercury::Engine => '/'
+  # Mercury（廃止された WYSIWYG エディタ）は管理画面の静的ページ編集にだけ
+  # 使う。`/` にマウントしたままだと、未認証でも vendored gem のコントローラ
+  # （`render action: "/#{params[:type]}/#{params[:resource]}"` の動的 render）に
+  # 到達できてしまう（Issue #197）。ログイン済みの管理者以外は 404 にする。
+  mount Mercury::Engine => '/', constraints: ->(request) {
+    person = request.env["warden"]&.user
+    person.present? && person.is_admin?
+  }
 
   # The priority is based upon order of creation:
   # first created -> highest priority.

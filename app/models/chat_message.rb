@@ -39,8 +39,15 @@ class ChatMessage < ApplicationRecord
   # the `role` column is the authoritative discriminator.
   belongs_to :sender, polymorphic: true, optional: true
 
+  # 1 メッセージの本文の上限（文字数）。WebSocket と API の両経路が
+  # このモデルを通るため、ここで一箇所だけ制限する（Issue #197）。
+  # 上限が無いと、1 回の送信で巨大な本文を保存・送信でき、トークン消費と
+  # DB・メモリを無制限に押し上げられる。
+  MAX_CONTENT_LENGTH = 8_000
+
   validates :chat_session_id, presence: true
   validates :role, presence: true, inclusion: { in: ROLES }
+  validates :content, length: { maximum: MAX_CONTENT_LENGTH }, allow_nil: true
 
   scope :chronological, -> { order(:seq) }
   scope :by_role, ->(role) { where(role: role) }

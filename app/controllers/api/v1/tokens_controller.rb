@@ -26,10 +26,20 @@ class API::V1::TokensController < ApplicationController
   # @param name [String] 利用者が付ける識別名
   # @param scopes [Array<String>] read / run（未指定は read のみ）
   def create
+    requested_scopes = requested_scopes_from_params
+
+    # Bearer トークンで発行するときは、**自分が持っている scope を超えられない**
+    # ようにする（Issue #197）。これが無いと `read` トークンから `run` トークンを
+    # 作れてしまい、権限が昇格する。Cookie（Devise セッション）での発行は
+    # 本人の操作なので制限しない。
+    if current_api_token && (requested_scopes - current_api_token.scope_list).any?
+      return render json: { error: "insufficient_scope" }, status: :forbidden
+    end
+
     token, raw_token = APIToken.issue!(
       person: current_user,
       name: params[:name].to_s,
-      scopes: params.fetch(:scopes, ["read"])
+      scopes: requested_scopes
     )
 
     render json: {
@@ -55,6 +65,14 @@ class API::V1::TokensController < ApplicationController
   end
 
   private
+
+  # 発行する scope（未指定は read のみ）。配列でもカンマ区切りでも受ける。
+  def requested_scopes_from_params
+    raw = params[:scopes]
+    list = raw.is_a?(Array) ? raw : raw.to_s.split(",")
+    list = list.map { |scope| scope.to_s.strip }.reject(&:blank?)
+    list.presence || ["read"]
+  end
 
   # 平文・digest は返さない。
   def serialize_token(token)

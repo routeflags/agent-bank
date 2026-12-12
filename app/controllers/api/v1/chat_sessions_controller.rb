@@ -16,7 +16,9 @@ class API::V1::ChatSessionsController < ApplicationController
 
   # セッションの参照・作成は読み取り範囲。実行（課金を伴う推論）は別
   # エンドポイント（#144）で run を要求する。
+  # 参照系は read、書き込み系は run（Issue #197）。
   api_requires_scope :read
+  api_requires_scope :run, only: %i[create update]
 
   # GET /api/v1/chat_sessions
   def index

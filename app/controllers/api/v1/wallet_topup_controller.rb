@@ -20,7 +20,9 @@ module API
     class WalletTopupController < ApplicationController
       include APIAuthenticatable
 
+      # 残高照会は read、入金の作成・確定は run（Issue #197）。
       api_requires_scope :read
+      api_requires_scope :run, only: %i[create confirm]
 
       Checkout = StripeService::WalletCheckout
 

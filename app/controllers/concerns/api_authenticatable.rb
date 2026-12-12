@@ -68,6 +68,13 @@ module APIAuthenticatable
     # トークン認証時に要求するスコープ（既定は read）。
     class_attribute :api_required_scope, instance_writer: false, default: "read"
 
+    # アクション単位の上書き（`api_requires_scope :run, only: %i[create]`）。
+    #
+    # 1 つのコントローラに参照系と書き込み系が同居するため（例:
+    # `ChatSessionsController` の index と create）、コントローラ単位の宣言だけだと
+    # `read` トークンで書き込みができてしまう（Issue #197）。
+    class_attribute :api_required_scope_by_action, instance_writer: false, default: {}
+
     before_action :authenticate_api_token!
     before_action :ensure_authenticated
     before_action :ensure_api_scope
@@ -81,8 +88,14 @@ module APIAuthenticatable
     # この宣言はトークン認証のときだけ効く。
     #
     # @param scope [String, Symbol] :read または :run
-    def api_requires_scope(scope)
-      self.api_required_scope = scope.to_s
+    # @param only [Array<Symbol>, nil] このアクションだけ上書きする
+    def api_requires_scope(scope, only: nil)
+      if only.present?
+        self.api_required_scope_by_action =
+          api_required_scope_by_action.merge(Array(only).index_with { scope.to_s })
+      else
+        self.api_required_scope = scope.to_s
+      end
     end
   end
 
@@ -126,15 +139,25 @@ module APIAuthenticatable
   end
 
   # トークン認証のときだけ scope を検査する。
+  #
+  # 要求スコープはアクション単位の宣言を優先する（書き込み系だけ `run` を
+  # 要求する、など）。
   def ensure_api_scope
     return if current_api_token.nil?
-    return if current_api_token.allows?(api_required_scope)
+
+    required = api_required_scope_for_current_action
+    return if current_api_token.allows?(required)
 
     Rails.logger.info(
       "[api_token] scope 不足 token_id=#{current_api_token.id} " \
-      "required=#{api_required_scope} granted=#{current_api_token.scope_list.join(',')}"
+      "action=#{action_name} required=#{required} granted=#{current_api_token.scope_list.join(',')}"
     )
     render json: { error: "insufficient_scope" }, status: :forbidden
+  end
+
+  # このアクションで要求するスコープ。
+  def api_required_scope_for_current_action
+    api_required_scope_by_action[action_name.to_sym] || api_required_scope
   end
 
   private

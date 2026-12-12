@@ -9,7 +9,8 @@
 class API::V1::ChatAttachmentsController < ApplicationController
   include APIAuthenticatable
 
-  api_requires_scope :read
+  # 添付のアップロードは書き込みなので run を要求する（Issue #197）。
+  api_requires_scope :run
 
   def create
     chat_session = ChatSession.find_by(id: params[:chat_session_id])
