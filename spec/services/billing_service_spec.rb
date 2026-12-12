@@ -158,6 +158,28 @@ RSpec.describe BillingService, type: :model do
     end
   end
 
+  describe "platform_commission_rate が 0 のとき（Issue #195）" do
+    it "0 を未設定として commission_from_seller にフォールバックする" do
+      PaymentSettings.where(community_id: community.id)
+                     .update_all(platform_commission_rate: 0, commission_from_seller: 10)
+      service, _listing, _usage = build_service(buyer_balance_cents: 2_000, price_cents: 1_000_000)
+
+      charges = service.calculate_charges
+
+      expect(charges[:platform_commission_pct]).to eq(10)
+      expect(charges[:platform_commission_cents]).to eq(100)
+      expect(charges[:seller_payout_cents]).to eq(900)
+    end
+
+    it "明示された値（5%）はそのまま使う" do
+      PaymentSettings.where(community_id: community.id)
+                     .update_all(platform_commission_rate: 5, commission_from_seller: 10)
+      service, _listing, _usage = build_service(buyer_balance_cents: 2_000, price_cents: 1_000_000)
+
+      expect(service.calculate_charges[:platform_commission_pct]).to eq(5)
+    end
+  end
+
   describe "冪等性" do
     it "同じ UsageRecord で二重処理しても付与は1回" do
       service, _listing, usage_record = build_service(buyer_balance_cents: 5_000, price_cents: 1_000_000)

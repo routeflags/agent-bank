@@ -91,11 +91,17 @@ class BillingService
       return 0
     end
 
-    # First try payment_settings.platform_commission_rate
     ps = PaymentSettings.find_by(community_id: community_id)
-    return ps.platform_commission_rate if ps&.platform_commission_rate
 
-    # Fallback to payment_settings.commission_from_seller (existing Sharetribe field)
+    # `platform_commission_rate` が入っていればそれを使う。
+    #
+    # ただし **0 は「未設定」として扱う**（Issue #195）。0% を明示したい
+    # ケースは無く、本番では列が 0 のまま残っていたため、出品者への支払が
+    # 請求額の 100% になっていた（プラットフォームの取り分がゼロ）。
+    # 未設定なら Sharetribe の `commission_from_seller` に落とす。
+    rate = ps&.platform_commission_rate
+    return rate if rate.present? && !rate.to_d.zero?
+
     ps&.commission_from_seller || 0
   end
 
