@@ -1,7 +1,8 @@
 # 全ホスト共通の変数（秘密情報はここに書かない）。
 
 # sudo のパスワード（このユーザーは docker 実行に sudo が必要）。
-# 値は inventory/group_vars/vault.yml（ansible-vault）にある。
+# 値は inventory/group_vars/all/vault.yml（ansible-vault）にある。
+# この値が ansible_become_password と ~/.sudo_pass の両方の正本になる。
 ansible_become_password: "{{ vault_sudo_password | default('') }}"
 
 # --- 配置 ---
@@ -12,13 +13,15 @@ compose_project: agent-bank
 # スモーク実行に使う既存イメージ（<project>-web）。
 web_image_name: agent-bank-web
 
-# --- 公開ドメインと TLS（Issue #121） ---
-# 空文字なら現行どおり HTTP 運用（Caddyfile は `http://` 固定のまま）。
-# FQDN を入れると Caddyfile の 1 行を HTTPS 形に差し替え、Caddy の自動 HTTPS を有効にする。
-app_domain: ""
+# --- 公開ドメインと TLS（Issue #121 / #181） ---
+# 実運用は HTTPS（Caddy の自動証明書）。Caddyfile は `http://` を付けず、
+# サイトアドレスを `{$APP_DOMAIN:localhost}` で受ける（HTTP は 308 で HTTPS へ）。
+# 以前はここが空文字のままだったため、app.yml を流すと本番の `.env` を
+# `APP_DOMAIN=localhost` / `FORCE_SSL=` に書き換えて HTTPS を失う状態だった。
+app_domain: rakuichi-rakumon.jp
 # Rails の force_ssl とセッション Cookie の secure を有効にするか。
-# true にするのは app_domain 設定後（HTTP のまま true にすると到達不能）。
-force_ssl: false
+# HTTPS で公開しているため true。app_domain が空のまま true にすると到達不能になる。
+force_ssl: true
 
 # --- 管理画面の IP 許可リスト（Issue #120） ---
 # カンマ区切りの IP / CIDR / IPv6。空なら管理画面の IP 制限は無効（素通り）。
@@ -44,3 +47,16 @@ ufw_extra_ports: []
 app_build: true
 # 反映後にスモークチェックを実行するか。
 smoke_enabled: true
+
+# --- sudo 用秘密ファイルの収束（site.yml / roles/secrets） ---
+# documents/ops/secret_handling.md §3 の手作業を ansible に移したもの。
+# ~/.env を 0600 にし、~/.sudo_pass を vault_sudo_password から作り、
+# ~/.env の ROOT_PASSWORD 行を削除する（他のキーは残す）。
+# ファイルのパス・権限・sudo_pass_overwrite の既定値は
+# roles/secrets/defaults/main.yml。
+sudo_secrets_manage: true
+
+# --- マルウェア対策（Issue #156 / roles/malware） ---
+# ClamAV（週次 systemd timer）と rkhunter（日次 systemd timer）を適用するか。
+# スキャン対象・スケジュール等の調整値は roles/malware/defaults/main.yml。
+malware_enabled: true

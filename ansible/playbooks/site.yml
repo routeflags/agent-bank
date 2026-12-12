@@ -1,4 +1,4 @@
-# OS ベースライン（Issue #121）
+# OS ベースライン（Issue #121）+ 秘密ファイルの収束 + マルウェア対策（Issue #156）
 #
 # やること:
 #   1. Ubuntu であることの確認
@@ -6,15 +6,23 @@
 #   3. 運用に必要なパッケージ（rsync / curl / ufw 等）
 #   4. Docker が無ければ導入（既にある場合は何もしない）
 #   5. UFW で 22/80/443 を許可して有効化（既存ルールは削除しない）
+#   6. sudo 用の秘密ファイルを収束（~/.env の権限、~/.sudo_pass、ROOT_PASSWORD 行の削除）
+#   7. マルウェア対策（ClamAV 週次スキャン / rkhunter 日次チェック）
 #
 # 実行（ansible/ 直下）:
 #   ansible-playbook playbooks/site.yml --check --diff
 #   ansible-playbook playbooks/site.yml
 #
+# タグで部分適用できる（依存があるので通常は全部流す）:
+#   ansible-playbook playbooks/site.yml --tags secrets   # 秘密ファイルの収束だけ
+#   ansible-playbook playbooks/site.yml --tags malware   # マルウェア対策だけ
+#
 # 注意:
 # - UFW を有効化するので、SSH ポートが ufw_ssh_port と一致していることを
 #   tasks 内で検証してから有効化する。
 # - 既存スタック（docker compose の 5 サービス）には触らない。
+# - sudo パスワードの「変更」はこの playbook ではやらない
+#   （playbooks/rotate_sudo.yml を明示実行する）。
 ---
 - name: OS ベースライン（apt / Docker / UFW）
   hosts: app
@@ -120,3 +128,21 @@
       ansible.builtin.debug:
         msg: "{{ ufw_final.stdout_lines | default([]) }}"
       when: ufw_enable | bool
+
+    # --- 秘密ファイルの収束（documents/ops/secret_handling.md §3 の自動化） ---
+    # ローテーション（パスワードの変更）はここではやらない。
+    # state の収束だけを冪等に適用する。
+    - name: sudo 用の秘密ファイルを収束させる（~/.env / ~/.sudo_pass）
+      ansible.builtin.include_role:
+        name: secrets
+      when: sudo_secrets_manage | bool
+      tags: [secrets]
+
+    # --- マルウェア対策（Issue #156） ---
+    # 適用はこの playbook から。ただし本番での実行はオーナーが行う
+    # （README「6. マルウェア対策」に --check --diff からの手順を書いてある）。
+    - name: マルウェア対策（ClamAV / rkhunter）
+      ansible.builtin.include_role:
+        name: malware
+      when: malware_enabled | bool
+      tags: [malware]

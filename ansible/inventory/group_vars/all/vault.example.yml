@@ -20,3 +20,10 @@ vault_env: {}
 #   MYSQL_USER: "..."
 #   MYSQL_PASSWORD: "..."
 #   SECRET_KEY_BASE: "..."
+
+# ubuntu の sudo パスワード（必須）。
+# - ansible_become_password（sudo への昇格）
+# - ~/.sudo_pass（script/lib/sudo_stdin.sh が読む 600・1 行のファイル）
+# の両方の正本。roles/secrets がこの値で ~/.sudo_pass を収束させる。
+# ローテーション（playbooks/rotate_sudo.yml）の後は必ずここを新しい値にする。
+vault_sudo_password: ""
