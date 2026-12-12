@@ -10,6 +10,7 @@
 | ログインのロックアウト | `Person` の Devise `:lockable` + `config/initializers/devise.rb` | （コード側で固定: 10 回失敗 / 30 分） |
 | 管理画面向けレート制限 | `config/initializers/rack_attack.rb` の `admin/ip` | （コード側で固定: 60req/5min per IP） |
 | TLS 強制とセッション Cookie の `secure` | `config/environments/production.rb` + `config/initializers/session_store.rb` | `FORCE_SSL`（または `APP_DOMAIN` に `https://`） |
+| セッション Cookie のシリアライザ | `config/initializers/cookies_serializer.rb` | （コード側で固定: `:json`。Issue #163） |
 
 > 管理者パスワードのローテーション（オーナー承認が必要な操作）は本ドキュメントの
 > 「6. 管理者パスワードのローテーション」に手順のみを記載している。パスワードの値は
@@ -376,7 +377,87 @@ ssh ubuntu@<サーバー> 'grep "^ADMIN_PASSWORD=" /opt/agent-bank/.env'
 
 ---
 
-## 7. 関連ドキュメント
+## 7. セッション Cookie のシリアライザ（`:marshal` → `:json`、Issue #163）
+
+### 変更内容
+
+| 項目 | 値 |
+|---|---|
+| 変更日 | 2026-12-12 |
+| 変更ファイル | `config/initializers/cookies_serializer.rb` |
+| 変更 | `:marshal` → `:json`（Rails 8.1 の既定に合わせる） |
+| 理由 | `Marshal` は任意クラスを復元するため、`secret_key_base` が漏れた場合の攻撃面が大きい（Issue の指摘どおり brakeman の `MarshalLoad` 警告の対象）。セッションに入れている値は文字列・整数・`nil` だけで JSON で表現できる。 |
+| 適用方法 | イニシャライザなので web の再起動で反映（`docker compose -f compose.production.yaml up -d web`） |
+| 検証 spec | `spec/requests/cookies_serializer_spec.rb` |
+
+### 影響（切替時に起きること）
+
+- 切替前に発行された `:marshal` 形式のセッション Cookie はデシリアライズに失敗して
+  **無視される = セッションが捨てられる**。ログイン中の利用者は全員ログアウトし、
+  再ログインが必要になる（利用者が少数のうちに切り替える判断をしている）。
+- **500 にはならない。** `ActionDispatch` が復号・デシリアライズの失敗を握り潰して
+  `nil` を返し、新しい（空の）セッションで処理を続けるため
+  （Rails 8.1 の `SerializedCookieJars#parse` /
+  `EncryptedKeyRotatingCookieJar#parse`）。重ねて `rescue_from` やミドルウェアを足しても
+  同じ結果になるだけなので入れていない。この挙動は spec で固定している。
+- セッションに載っていた一時データ（flash メッセージ、`return_to`、`invitation_code`）も消える。
+- Remember Me（`:rememberable`）は有効だが、現在のログイン導線（`sessions#create`）は
+  `remember_me` を渡していないため remember Cookie は発行されていない。切替による影響はない。
+  将来 `remember_me` を使うときに型が崩れないことは spec で確認している。
+
+### 確認方法
+
+```bash
+# 設定値（サーバー上）
+ssh ubuntu@<サーバー> 'cd /opt/agent-bank && \
+  docker compose -f compose.production.yaml exec -T web \
+  bundle exec rails runner "puts Rails.application.config.action_dispatch.cookies_serializer"'
+# => json
+
+# 旧 Cookie を持ったブラウザで開いても 500 にならない（未ログインとして扱われ、
+# ログイン画面またはトップへ 200/302 で返る）
+curl -s -o /dev/null -w "%{http_code}\n" https://<サーバー>/ja
+
+# ログインし直せること（302 = 成功、200 = 失敗画面）
+curl -s -o /dev/null -w "%{http_code}\n" -X POST https://<サーバー>/ja/sessions \
+  --data-urlencode "person[login]=<username>" \
+  --data-urlencode "person[password]=<パスワード>"
+
+# テスト（旧 Cookie の扱い・ログイン/ログアウトの回帰）
+bundle exec rspec spec/requests/cookies_serializer_spec.rb
+```
+
+### ロールバック（`:marshal` に戻す）
+
+1. `config/initializers/cookies_serializer.rb` を `:marshal` に戻して web を再起動する。
+   - 切替後に発行された `:json` 形式のセッション Cookie は、Rails 8.1 の
+     `ActiveSupport::Messages::SerializerWithFallback` により `:marshal` 設定でも読める
+     （`MarshalWithFallback` は非 marshal 形式へフォールバックする）。つまり戻しても、
+     その時点でログイン中の利用者はログアウトしない。この性質は
+     `spec/requests/cookies_serializer_spec.rb`（ロールバック先の Cookie ジャー）で
+     確認している。
+   - ただし切替**前**の旧 Cookie はすでに捨てられているので戻らない。
+2. **`secret_key_base` を変えた場合の影響は別問題。**
+   `secret_key_base` をローテーションすると、シリアライザに関係なく既存の**すべての**
+   暗号化・署名 Cookie（セッション、remember など）が復号できなくなり、全員ログアウトする。
+   さらに、`secret_key_base` を元に戻しても、ローテーション中に発行された Cookie は無効のまま。
+   シリアライザのロールバックだけであれば `secret_key_base` は触らない。漏洩対応で
+   ローテーションする場合は「全員ログアウト」を同時に受け入れて別枠で計画する
+   （`documents/ops/secret_handling.md`）。
+
+### 残リスク
+
+- `:json` は `Symbol` を文字列にし、`Time` などを文字列化する。今後セッション・Cookie に
+  入れる値は JSON で表現できる型に限る（カスタムクラスや `HashWithIndifferentAccess` は不可）。
+- 旧 DB セッション（`MigrateToCookieStore` の移行経路）から読むデータも JSON 化される。
+  移行期間中に JSON 非対応の型が混ざっていた場合、そのユーザーのセッション保存時に
+  500 になりうる（該当は移行前から残っているセッションのみ）。
+- 復号できない Cookie で 500 にならないことは Rails の `rescue` に依存している。
+  Rails 更新時は `spec/requests/cookies_serializer_spec.rb` を必ず実行する。
+
+---
+
+## 8. 関連ドキュメント
 
 - Issue #120: 公開前のセキュリティ強化（本ガイドの元 Issue）
 - Issue #121: ドメイン確定・TLS 化（`FORCE_SSL` と Caddyfile の切替）
@@ -388,3 +469,6 @@ ssh ubuntu@<サーバー> 'grep "^ADMIN_PASSWORD=" /opt/agent-bank/.env'
   `spec/requests/admin_basic_auth_spec.rb`（Basic 認証）、
   `spec/models/person_lockable_spec.rb` / `spec/requests/login_lockout_spec.rb`（ロックアウト）、
   `spec/requests/admin_rate_limit_spec.rb`（レート制限）
+- 検証 spec（Issue #163）: `spec/requests/cookies_serializer_spec.rb`
+  （`:json` のラウンドトリップ、ログイン・ログアウト導線、旧 `:marshal` Cookie で 500 にならないこと、
+  ロールバック先の互換性、Remember Me の Cookie 値の `:json` 往復）
