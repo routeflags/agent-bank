@@ -13,10 +13,13 @@
 #   SKIP_SMOKE=1 bash script/deploy_production.sh     # スモークを省略
 #
 # 前提:
-# - VPS の `~/.env` に `ROOT_PASSWORD`（sudo 用）があること。
+# - VPS の `~/.sudo_pass`（600、1 行だけの sudo パスワード）があること。
+#   無い場合は従来どおり `~/.env` の `ROOT_PASSWORD` を読む（移行途中のフォールバック）。
 # - VPS の `${REMOTE_DIR}/.env` は rsync で上書きしない（秘密情報の置き場）。
 # - 秘密情報は一切表示しない。コマンドは VPS 側で組み立て、パスワードは
-#   `sudo -S` に標準入力で渡す。
+#   `sudo -S` に標準入力で直接流す（script/lib/sudo_stdin.sh）。値はシェル変数に
+#   載らないため、このスクリプトを `bash -x` で動かしてもトレースに出ない。
+#   置き場所と移行手順は documents/ops/secret_handling.md。
 set -euo pipefail
 
 HOST="${HOST:-ubuntu@153.126.189.79}"
@@ -47,29 +50,31 @@ echo "==> 2/4 build + up（VPS 上）"
 ssh -o BatchMode=yes "$HOST" "REMOTE_DIR='${REMOTE_DIR}' COMPOSE_FILE='${COMPOSE_FILE}' bash -s" <<'REMOTE'
 set -euo pipefail
 cd "$REMOTE_DIR"
-PW=$(sed -n 's/^ROOT_PASSWORD=//p' ~/.env | head -1)
-S() { echo "$PW" | sudo -S -p "" "$@"; }
+# sudo パスワードは ~/.sudo_pass（無ければ ~/.env の ROOT_PASSWORD）から標準入力へ
+# 直接流す。値は変数に載らないので `bash -x` でもトレースに出ない。
+. ./script/lib/sudo_stdin.sh
 
-S docker compose -f "$COMPOSE_FILE" build web
-S docker compose -f "$COMPOSE_FILE" up -d
+sudo_run docker compose -f "$COMPOSE_FILE" build web
+sudo_run docker compose -f "$COMPOSE_FILE" up -d
 REMOTE
 
 echo "==> 3/4 healthcheck 待ち"
 ssh -o BatchMode=yes "$HOST" "REMOTE_DIR='${REMOTE_DIR}' COMPOSE_FILE='${COMPOSE_FILE}' bash -s" <<'REMOTE'
 set -euo pipefail
 cd "$REMOTE_DIR"
-PW=$(sed -n 's/^ROOT_PASSWORD=//p' ~/.env | head -1)
-S() { echo "$PW" | sudo -S -p "" "$@"; }
+# sudo パスワードは ~/.sudo_pass（無ければ ~/.env の ROOT_PASSWORD）から標準入力へ
+# 直接流す。値は変数に載らないので `bash -x` でもトレースに出ない。
+. ./script/lib/sudo_stdin.sh
 
 for i in $(seq 1 60); do
-  status=$(S docker compose -f "$COMPOSE_FILE" ps --format '{{.Service}} {{.Health}}' 2>/dev/null | grep '^web ' || true)
+  status=$(sudo_run docker compose -f "$COMPOSE_FILE" ps --format '{{.Service}} {{.Health}}' 2>/dev/null | grep '^web ' || true)
   case "$status" in
     "web healthy") echo "web: healthy"; exit 0 ;;
   esac
   sleep 10
 done
 echo "error: web が healthy になりません（最後の状態: ${status:-unknown}）" >&2
-S docker compose -f "$COMPOSE_FILE" logs --tail=40 web >&2 || true
+sudo_run docker compose -f "$COMPOSE_FILE" logs --tail=40 web >&2 || true
 exit 1
 REMOTE
 
@@ -82,8 +87,9 @@ echo "==> 4/4 スモーク（コンテナ内から）"
 ssh -o BatchMode=yes "$HOST" "REMOTE_DIR='${REMOTE_DIR}' COMPOSE_FILE='${COMPOSE_FILE}' bash -s" <<'REMOTE'
 set -euo pipefail
 cd "$REMOTE_DIR"
-PW=$(sed -n 's/^ROOT_PASSWORD=//p' ~/.env | head -1)
-S() { echo "$PW" | sudo -S -p "" "$@"; }
+# sudo パスワードは ~/.sudo_pass（無ければ ~/.env の ROOT_PASSWORD）から標準入力へ
+# 直接流す。値は変数に載らないので `bash -x` でもトレースに出ない。
+. ./script/lib/sudo_stdin.sh
 
 # 公開ホスト名は .env の APP_DOMAIN（Caddy のサイトアドレス）に合わせる。
 APP_DOMAIN=$(sed -n 's/^APP_DOMAIN=//p' .env | head -1)
@@ -92,7 +98,7 @@ APP_DOMAIN=$(sed -n 's/^APP_DOMAIN=//p' .env | head -1)
 BASE="https://${APP_DOMAIN:-localhost}"
 
 echo "smoke base: $BASE"
-S docker run --rm --network host \
+sudo_run docker run --rm --network host \
   -v "${REMOTE_DIR}/script/smoke_check.rb:/tmp/smoke_check.rb:ro" \
   agent-bank-web ruby /tmp/smoke_check.rb "$BASE"
 REMOTE

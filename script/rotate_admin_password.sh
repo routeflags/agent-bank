@@ -13,7 +13,8 @@
 #   3. コンテナ内の `.env`（＝ホストの ${REMOTE_DIR}/.env）の
 #      ADMIN_PASSWORD を新しい値に差し替える
 #
-# パスワードはコマンドライン引数・標準出力・シェル履歴に残さない。
+# パスワードはコマンドライン引数・標準出力・シェル履歴・シェル変数に残さない
+# （値を保持するのは 600 の一時ファイルだけ）。
 # 実行後、オーナーは `.env` から新しい値を確認できる（`sudo` で読む）。
 set -euo pipefail
 
@@ -64,13 +65,20 @@ docker compose -f "$COMPOSE_FILE" exec -T "$SERVICE" rm -f /tmp/new_admin_pw.txt
 
 # 3) .env の ADMIN_PASSWORD を差し替える（無ければ追記）
 if [ -f .env ]; then
-  PW_VALUE=$(cat "$PW_FILE")
-  awk -v pw="$PW_VALUE" '
-    BEGIN { done = 0 }
+  # 秘密を扱う区間は xtrace を止める（`bash -x` で値がログに出ないようにする）。
+  # 値は変数や awk の引数に載せず、awk に一時ファイルを読ませる
+  # （`ps` のコマンドラインにも残さない）。
+  XTRACE_WAS_ON=0
+  case $- in *x*) XTRACE_WAS_ON=1; set +x ;; esac
+  awk -v pwfile="$PW_FILE" '
+    BEGIN { done = 0; getline pw < pwfile; close(pwfile) }
     /^ADMIN_PASSWORD=/ { print "ADMIN_PASSWORD=" pw; done = 1; next }
     { print }
     END { if (!done) print "ADMIN_PASSWORD=" pw }
   ' .env > "$ENV_TMP"
+  if [ "$XTRACE_WAS_ON" = 1 ]; then
+    set -x
+  fi
   chmod --reference=.env "$ENV_TMP" 2>/dev/null || true
   mv "$ENV_TMP" .env
   echo ".env の ADMIN_PASSWORD を更新しました（値は表示しません）"

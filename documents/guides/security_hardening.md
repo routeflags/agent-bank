@@ -192,7 +192,7 @@ sudo bash script/rotate_admin_password.sh
 
 このスクリプトはランダムな 32 文字のパスワードを生成し、**一時ファイル経由**で
 コンテナへ渡して `rails runner` で DB を更新する（コマンドライン引数・標準出力・
-シェル履歴にパスワードを残さない）。`.env` の `ADMIN_PASSWORD` も同時に更新される。
+シェル履歴・シェル変数にパスワードを残さない）。`.env` の `ADMIN_PASSWORD` も同時に更新される。
 
 ### 手順（手動で `rails runner` を使う場合）
 
@@ -245,4 +245,5 @@ ssh ubuntu@<サーバー> 'grep "^ADMIN_PASSWORD=" /opt/agent-bank/.env'
 - Issue #121: ドメイン確定・TLS 化（`FORCE_SSL` と Caddyfile の切替）
 - `documents/plans/20261028-vps-phase4.md`: Caddy を含む VPS 構成と起動手順
 - `Caddyfile`: リバースプロキシ設定（HTTP 固定の理由と切替方法）
+- `documents/ops/secret_handling.md`: 秘密の置き場所、`bash -x` 禁止規則、漏洩時のローテーション
 - `documents/plans/dev/20261103_issue120_security_hardening.md`: 本実装の計画（BDD）

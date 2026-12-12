@@ -228,12 +228,17 @@ curl -sSI https://rakuichi-rakumon.jp/ja | grep -i set-cookie                 # 
 ## 7. スモークで回帰確認
 
 ```bash
-ssh ubuntu@153.126.189.79 'cd /opt/agent-bank && PW=$(sed -n "s/^ROOT_PASSWORD=//p" ~/.env | head -1) \
-  && echo "$PW" | sudo -S -p "" docker run --rm --network host \
+# sudo 用パスワードは ~/.sudo_pass（無ければ ~/.env）から標準入力へ直接流れる。
+# sudo は script/lib/sudo_stdin.sh の sudo_run 経由で呼ぶ（値を変数・引数に載せない）。
+ssh ubuntu@153.126.189.79 'cd /opt/agent-bank && . ./script/lib/sudo_stdin.sh \
+  && sudo_run docker run --rm --network host \
   -v /opt/agent-bank/script/smoke_check.rb:/tmp/smoke_check.rb:ro \
   agent-bank-web ruby /tmp/smoke_check.rb https://rakuichi-rakumon.jp'
 # => 21/21 成功（すべて OK）
 ```
+
+> `PW=$(...)` + `echo "$PW" | sudo -S` の形は `bash -x` のトレースに値を出すため
+> 使用しない（事故の経緯と代替手段は `documents/ops/secret_handling.md`）。
 
 Ansible 経由なら `app.yml` の最後で自動実行される。
 
