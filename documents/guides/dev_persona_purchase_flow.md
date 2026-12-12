@@ -41,7 +41,7 @@
 
 | ツール | バージョン | 備考 |
 |--------|-----------|------|
-| Ruby | 3.4.10 | `rbenv` 等 |
+| Ruby | 3.4.13 | `rbenv` 等 |
 | MySQL | 8.x | `sharetribe_development` / `sharetribe_test` |
 | Node.js | 18.16 | アセットビルド時のみ |
 

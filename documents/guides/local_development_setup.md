@@ -23,7 +23,7 @@
 |--------|-----------|----------------|
 | Homebrew | 最新 | `brew update` |
 | rbenv | 1.2.x | `brew install rbenv ruby-build` |
-| Ruby | 3.4.10 | `rbenv install 3.4.10` |
+| Ruby | 3.4.13 | `rbenv install 3.4.13` |
 | MySQL | 8.x | `brew install mysql` |
 | Redis | 7.x | `brew install redis` |
 | Node.js | 18.16.0 | `nodenv` or `nvm` |
@@ -44,12 +44,12 @@ brew install rbenv ruby-build
 echo 'eval "$(rbenv init -)"' >> ~/.zshrc
 source ~/.zshrc
 
-# Ruby 3.4.10 をインストール
-rbenv install 3.4.10
-rbenv local 3.4.10
+# Ruby 3.4.13 をインストール
+rbenv install 3.4.13
+rbenv local 3.4.13
 
 # 確認
-ruby -v  # => ruby 3.4.10
+ruby -v  # => ruby 3.4.13
 ```
 
 ### Step 2: MySQL インストール

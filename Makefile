@@ -4,7 +4,7 @@
 
 SHELL        := /bin/zsh
 .DEFAULT_GOAL := help
-RUBY         := $(shell cat .ruby-version 2>/dev/null || echo "3.4.8")
+RUBY         := $(shell cat .ruby-version 2>/dev/null || echo "3.4.13")
 NODE         := $(shell cat .node-version 2>/dev/null || echo "18.16.0")
 DB_DEV       := sharetribe_development
 DB_TEST      := sharetribe_test
