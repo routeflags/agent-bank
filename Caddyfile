@@ -32,6 +32,8 @@
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
 		-Server
+		# 構成（Passenger のバージョン）を開示しない（Issue #191）。
+		-X-Powered-By
 	}
 
 	# アクセスログは標準出力へ（JSON 形式）。

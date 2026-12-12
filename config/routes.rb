@@ -1,6 +1,16 @@
 Rails.application.routes.draw do
   get '/favicon.ico', to: proc { [204, {}, []] }
 
+  # CSP の違反レポートの受け口（Issue #191）。
+  #
+  # コントローラを通さない（認証・CSRF・コミュニティ解決・ロケール判定は
+  # 不要で、通すと副作用の方が大きい）。1 行だけログに残して 204 を返す。
+  post '/csp-report', to: proc { |env|
+    body = env['rack.input'].read
+    Rails.logger.info("[csp] #{body.to_s[0, 2000]}")
+    [204, { 'Content-Type' => 'text/plain' }, []]
+  }
+
   namespace :mercury do
     resources :images
   end

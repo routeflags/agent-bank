@@ -27,3 +27,30 @@
 #   # Report violations without enforcing the policy.
 #   # config.content_security_policy_report_only = true
 # end
+
+# Issue #191: CSP を「報告のみ（Report-Only）」で導入する。
+#
+# いきなり強制すると、Sprockets のインライン script と react_on_rails の
+# 初期化スクリプトで画面が壊れる。まず違反を集めて unsafe-inline を外せる
+# 箇所を特定し、その後に強制へ切り替える（切り替えは
+# `config.content_security_policy_report_only = false` の 1 行）。
+#
+# 違反レポートは `/csp-report`（config/routes.rb の proc）で受けて
+# `log/production.log` に 1 行残す。外部サービスへは送らない。
+Rails.application.configure do
+  config.content_security_policy do |policy|
+    policy.default_src :self
+    policy.base_uri    :self
+    policy.object_src  :none
+    policy.frame_ancestors :self
+    # 現状の実装に合わせて緩めに始める（強制に切り替える前に外す）。
+    policy.script_src  :self, :unsafe_inline, :unsafe_eval
+    policy.style_src   :self, :unsafe_inline
+    policy.img_src     :self, :data, :https
+    policy.font_src    :self, :data
+    policy.connect_src :self, :wss
+    policy.report_uri  "/csp-report"
+  end
+
+  config.content_security_policy_report_only = true
+end
