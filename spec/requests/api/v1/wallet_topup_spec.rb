@@ -174,11 +174,11 @@ RSpec.describe "Api::V1::WalletTopup", type: :request do
       end
     end
 
-    it "Freemius の固定額 plan_id は受け付けない（経路停止）" do
+    it "plan_id だけのリクエストは金額不足として扱う（固定額プランは無い）" do
       post "/api/v1/wallet_topup", params: { plan_id: "5678" }
 
       expect(response).to have_http_status(422)
-      expect(JSON.parse(response.body)["error_type"]).to eq("plan_id_removed")
+      expect(JSON.parse(response.body)["error_type"]).to eq("invalid_amount")
       expect(Stripe::Checkout::Session).not_to have_received(:create)
     end
 
@@ -439,8 +439,8 @@ RSpec.describe "Api::V1::WalletTopup", type: :request do
           expect(json["topup_enabled"]).to eq(true)
           expect(json["provider"]).to eq("stripe")
           expect(json["reason"]).to be_nil
-          expect(json["denominations"]).to eq([])
-          expect(json["fixed_prepaid_available"]).to eq(false)
+          expect(json).not_to have_key("denominations")
+          expect(json).not_to have_key("fixed_prepaid_available")
           expect(json["min_amount_cents"]).to eq(100)
           expect(json["max_amount_cents"]).to eq(10_000)
           expect(json["currency"]).to eq("JPY")
@@ -456,20 +456,6 @@ RSpec.describe "Api::V1::WalletTopup", type: :request do
           json = JSON.parse(response.body)
           expect(json["topup_enabled"]).to eq(false)
           expect(json["provider"]).to be_nil
-          expect(json["reason"]).to eq("payment_unconfigured")
-        end
-      end
-
-      context "Freemius だけが設定済み（Issue #178 で経路廃止）" do
-        before do
-          allow(FreemiusClient).to receive(:configured?).and_return(true)
-        end
-
-        it "Stripe が無ければ topup_enabled false のまま" do
-          get "/api/v1/wallet_topup/status"
-
-          json = JSON.parse(response.body)
-          expect(json["topup_enabled"]).to eq(false)
           expect(json["reason"]).to eq("payment_unconfigured")
         end
       end

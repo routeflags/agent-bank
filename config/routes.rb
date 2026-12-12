@@ -38,14 +38,9 @@ Rails.application.routes.draw do
 
   # Some non-RESTful mappings
   post '/webhooks/paypal_ipn' => 'paypal_ipn#ipn_hook', as: :paypal_ipn_hook
-  post '/webhooks/freemius' => 'freemius_webhooks#receive', as: :freemius_webhook
   # Stripe Connect の Webhook（チャージバック・返金・アカウント状態）。
   # 署名検証は StripeWebhooksController で行う。Issue #171。
   post '/webhooks/stripe' => 'stripe_webhooks#create', as: :stripe_webhook
-  # Freemius hosted checkout success redirect (Dashboard Plans → Customization).
-  # Global per-plan URL; signature (`PRODUCT_SECRET_KEY` HMAC) is verified
-  # in FreemiusReturnController#success. See Issue #43 completion.
-  get '/freemius/return' => 'freemius_return#success', as: :freemius_return
   # Stripe Checkout の戻り先（ウォレットチャージ。Issue #178）。
   # 表示専用のページで、加算は Webhook が行う。
   get '/stripe/checkout/success' => 'stripe_checkout_return#success',
@@ -798,7 +793,7 @@ Rails.application.routes.draw do
         resources :attachments, only: [:create], controller: 'chat_attachments'
       end
 
-      # Wallet top-up: fixed prepaid via Freemius hosted Checkout (confirm is dev-only)
+      # Wallet top-up: 任意額 Stripe Checkout（confirm は dev 擬似決済のみ）
       resources :wallet_topup, only: [:create], controller: 'wallet_topup' do
         collection do
           post :confirm

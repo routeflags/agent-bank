@@ -1915,7 +1915,6 @@ CREATE TABLE `user_plan_subscriptions` (
   `stripe_subscription_id` varchar(255) DEFAULT NULL,
   `created_at` datetime(6) NOT NULL,
   `updated_at` datetime(6) NOT NULL,
-  `freemius_subscription_id` varchar(255) DEFAULT NULL,
   `monthly_plan_id` bigint(20) DEFAULT NULL,
   `credit_rate_percent` int(11) DEFAULT NULL,
   `stripe_customer_id` varchar(255) DEFAULT NULL,
@@ -1927,7 +1926,6 @@ CREATE TABLE `user_plan_subscriptions` (
   KEY `index_user_plan_subscriptions_on_status` (`status`),
   KEY `index_user_plan_subscriptions_on_person_id_and_status` (`person_id`,`status`),
   KEY `index_user_plan_subscriptions_on_listing_id_and_person_id` (`listing_id`,`person_id`),
-  KEY `index_user_plan_subscriptions_on_freemius_subscription_id` (`freemius_subscription_id`),
   KEY `index_user_plan_subscriptions_on_monthly_plan_id` (`monthly_plan_id`),
   KEY `index_user_plan_subscriptions_on_stripe_customer_id` (`stripe_customer_id`),
   KEY `index_user_plan_subscriptions_on_past_due_since` (`past_due_since`),
@@ -1989,6 +1987,7 @@ CREATE TABLE `wallets` (
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
 INSERT INTO `schema_migrations` (version) VALUES
+('20261213011000'),
 ('20261213010100'),
 ('20261213010000'),
 ('20261213000100'),

@@ -182,12 +182,6 @@ var DEFAULT_I18N = {
   // Issue #85: wallet_add_preparing* は廃止。ボタンは wallet_submit に統一し、
   // 理由表示は wallet_topup_unavailable_reason に一本化する。
   wallet_topup_unavailable_reason: '決済が未設定のため、現在チャージできません。',
-  topup_fixed_title: '固定額チャージ',
-  topup_select_plan: '金額を選択',
-  topup_fx_note: '円表示は目安です。レート変動で表示額が変わります。実際の請求はUSD建てで決済画面に表示されます。',
-  topup_usd_estimate: '約 $%{usd}（USD請求）',
-  topup_credit_label: 'チャージ額: ¥%{jpy}',
-  topup_invalid_plan: '指定されたプランは利用できません。金額を選択し直してください。',
   new_chat_title: '新しいチャット',
   insufficient_tokens: 'トークンが不足しています。',
   error_generic: 'エラーが発生しました。',
@@ -486,7 +480,6 @@ class ChatPanelApp extends React.Component {
       // the status request fails; the server remains the source of truth.
       topupEnabled: true,
       topupDevMode: false,
-      topupDenominations: [],
       // Attachment (composer 📎)
       pendingAttachment: null,
     };
@@ -1161,9 +1154,8 @@ class ChatPanelApp extends React.Component {
     this.setState({ showTopupModal: true });
   }
 
-  // Top-up availability (Issue #34, #46): keeps the settings button label in
+  // Top-up availability (Issue #34): keeps the settings button label in
   // sync with the server payment configuration. Called when the panel opens.
-  // Fixed prepaid denominations (plan_id / USD / JPY) are stored for the modal.
   // Shared helper (Issue #58) — same status object as MypageWalletApp.
   fetchTopupStatus() {
     var self = this;
@@ -1173,7 +1165,6 @@ class ChatPanelApp extends React.Component {
         self.setState({
           topupEnabled: status.topupEnabled,
           topupDevMode: status.devMode,
-          topupDenominations: status.denominations,
         });
       }
       // null: keep the optimistic default (enabled); the server validates on submit.
@@ -1660,11 +1651,10 @@ class ChatPanelApp extends React.Component {
         )
       ),
 
-      // ── Wallet Top-up Modal (Issue #46 fixed prepaid; Issue #58 共通化) ──
+      // ── Wallet Top-up Modal (任意額; Issue #58 共通化) ──
       state.showTopupModal && React.createElement(WalletTopupModal, {
         i18n: this.props.i18n,
         balance: state.walletBalance,
-        denominations: state.topupDenominations,
         devMode: state.topupDevMode,
         onSuccess: this.handleTopupSuccess,
         onClose: this.handleCloseTopup,

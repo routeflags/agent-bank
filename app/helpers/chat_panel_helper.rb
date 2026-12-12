@@ -12,8 +12,6 @@ module ChatPanelHelper
     wallet_pay_failed wallet_success wallet_processing
     wallet_submit wallet_redirecting wallet_add_credits
     wallet_topup_unavailable_reason
-    topup_fixed_title topup_select_plan topup_fx_note
-    topup_usd_estimate topup_credit_label topup_invalid_plan
     new_chat_title
     insufficient_tokens error_generic
     wallet_insufficient connect_failed session_create_failed

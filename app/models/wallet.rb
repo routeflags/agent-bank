@@ -33,29 +33,23 @@ class Wallet < ApplicationRecord
 
   # Add funds to this wallet via Stripe.
   #
-  # Idempotent per provider payment ID: repeated calls with the same
-  # stripe_payment_id / freemius_payment_id credit only once. The check
-  # and the credit run inside a row lock so concurrent duplicate
-  # deliveries cannot double-credit.
+  # Idempotent per `stripe_payment_id`: repeated calls with the same ID credit
+  # only once. The check and the credit run inside a row lock so concurrent
+  # duplicate deliveries cannot double-credit.
   #
   # ウォレットの通貨は JPY に統一されている（Issue #178）。JPY はゼロ小数通貨
   # なので、`amount_cents` は「円」をそのまま表す（Stripe の `amount` と 1:1）。
   #
 
   # @param amount_cents [Numeric] amount to credit (positive, yen with up to 2 decimals)
-  # @param stripe_payment_id [String, nil] Stripe PaymentIntent ID for audit trail
-  # @param freemius_payment_id [String, nil] Freemius payment ID for audit trail
+  # @param stripe_payment_id [String, nil] Stripe payment ID for audit trail
   # @param metadata [Hash] extra audit fields merged into the ledger metadata
   #   (e.g. 月額プランの付与: source / plan_id / subscription_id)
   # @return [CreditTransaction, nil] the created record, or nil if already credited
-  def topup!(amount_cents, stripe_payment_id: nil, freemius_payment_id: nil,
-             metadata: {})
+  def topup!(amount_cents, stripe_payment_id: nil, metadata: {})
     transaction do
       lock!
-      if already_credited?(stripe_payment_id: stripe_payment_id,
-                           freemius_payment_id: freemius_payment_id)
-        return nil
-      end
+      return nil if already_credited?(stripe_payment_id: stripe_payment_id)
 
       increment!(:balance_cents, amount_cents)
       credit_transactions.create!(
@@ -64,90 +58,69 @@ class Wallet < ApplicationRecord
         # 呼び出し側の metadata で冪等キーを上書きできないよう、予約キーは
         # 最後にマージする（レビュー指摘 🟢15）。
         metadata: metadata.stringify_keys.merge(
-          {
-            "stripe_payment_id" => stripe_payment_id,
-            "freemius_payment_id" => freemius_payment_id
-          }.compact
+          { "stripe_payment_id" => stripe_payment_id }.compact
         ).to_json
       )
     end
   end
 
-  # Reverse a previous top-up (e.g. Freemius payment.refunded).
+  # Reverse a previous top-up (e.g. a Stripe refund).
   # Decrements the balance and records a refund entry atomically.
-  # Idempotent per provider payment ID.
+  # Idempotent per `stripe_payment_id`.
   #
-  # @param freemius_payment_id [String, nil] Freemius payment ID to reverse
-  # @param stripe_payment_id [String, nil] Stripe PaymentIntent ID to reverse
+  # @param stripe_payment_id [String, nil] Stripe payment ID to reverse
   # @return [CreditTransaction, nil] the refund record, or nil if already reversed / nothing to reverse
-  def refund!(freemius_payment_id: nil, stripe_payment_id: nil)
+  def refund!(stripe_payment_id: nil)
     transaction do
       lock!
-      original = find_credited_transaction(
-        stripe_payment_id: stripe_payment_id, freemius_payment_id: freemius_payment_id
-      )
+      original = find_credited_transaction(stripe_payment_id: stripe_payment_id)
       return nil unless original
-      return nil if refund_recorded?(
-        stripe_payment_id: stripe_payment_id, freemius_payment_id: freemius_payment_id
-      )
+      return nil if refund_recorded?(stripe_payment_id: stripe_payment_id)
 
       decrement!(:balance_cents, original.amount_cents.abs)
       credit_transactions.create!(
         transaction_type: "refund",
         amount_cents: -original.amount_cents.abs,
-        metadata: {
-          stripe_payment_id: stripe_payment_id,
-          freemius_payment_id: freemius_payment_id
-        }.compact.to_json
+        metadata: { stripe_payment_id: stripe_payment_id }.compact.to_json
       )
     end
   end
 
-  # Whether a top-up with the given provider payment ID was already recorded.
-  def already_credited?(stripe_payment_id: nil, freemius_payment_id: nil)
-    find_credited_transaction(
-      stripe_payment_id: stripe_payment_id, freemius_payment_id: freemius_payment_id
-    ).present?
+  # Whether a top-up with the given Stripe payment ID was already recorded.
+  def already_credited?(stripe_payment_id: nil)
+    find_credited_transaction(stripe_payment_id: stripe_payment_id).present?
   end
 
-  # Whether a refund for the given provider payment ID was already recorded.
-  def refund_recorded?(stripe_payment_id: nil, freemius_payment_id: nil)
-    scope = credit_transactions.where(transaction_type: "refund")
-    scope = scope_for_provider(scope,
-                               stripe_payment_id: stripe_payment_id,
-                               freemius_payment_id: freemius_payment_id)
-    scope.exists?
+  # Whether a refund for the given Stripe payment ID was already recorded.
+  def refund_recorded?(stripe_payment_id: nil)
+    return false if stripe_payment_id.blank?
+
+    scope_for_payment_id(
+      credit_transactions.where(transaction_type: "refund"), stripe_payment_id
+    ).exists?
   end
 
   private
 
-  # Exact-match lookup of a top-up by provider payment ID.
+  # Exact-match lookup of a top-up by Stripe payment ID.
   #
   # 件数を絞るため、まず metadata の LIKE で候補を絞ってから JSON をパースして
   # 完全一致を判定する（`refund_recorded?` と同じ手法）。LIKE だけでは
   # "pi_1" が "pi_10" に一致してしまうため、最後は必ず JSON の完全一致で決める。
-  def find_credited_transaction(stripe_payment_id: nil, freemius_payment_id: nil)
-    ids = [stripe_payment_id, freemius_payment_id].compact.reject(&:blank?)
-    return nil if ids.empty?
+  def find_credited_transaction(stripe_payment_id: nil)
+    return nil if stripe_payment_id.blank?
 
-    conditions = ids.map { "metadata LIKE ?" }.join(" OR ")
-    values = ids.map { |id| "%\"#{sanitize_like(id)}\"%" }
-    candidates = credit_transactions.where(transaction_type: "topup").where(conditions, *values).to_a
+    candidates = scope_for_payment_id(
+      credit_transactions.where(transaction_type: "topup"), stripe_payment_id
+    ).to_a
 
     candidates.find do |tx|
-      meta = parse_metadata(tx.metadata)
-      (stripe_payment_id.present? && meta["stripe_payment_id"] == stripe_payment_id) ||
-        (freemius_payment_id.present? && meta["freemius_payment_id"] == freemius_payment_id)
+      parse_metadata(tx.metadata)["stripe_payment_id"] == stripe_payment_id
     end
   end
 
-  def scope_for_provider(scope, stripe_payment_id: nil, freemius_payment_id: nil)
-    ids = [stripe_payment_id, freemius_payment_id].compact
-    return scope.none if ids.empty?
-
-    conditions = ids.map { |id| "metadata LIKE ?" }.join(" OR ")
-    values = ids.map { |id| "%\"#{sanitize_like(id)}\"%" }
-    scope.where(conditions, *values)
+  def scope_for_payment_id(scope, stripe_payment_id)
+    scope.where("metadata LIKE ?", "%\"#{sanitize_like(stripe_payment_id)}\"%")
   end
 
   def sanitize_like(str)

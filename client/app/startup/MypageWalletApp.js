@@ -25,7 +25,6 @@ class MypageWalletApp extends React.Component {
       // the status request fails; the server remains the source of truth.
       topupEnabled: true,
       topupDevMode: false,
-      topupDenominations: [],
     };
 
     this.handleOpenTopup = this.handleOpenTopup.bind(this);
@@ -45,7 +44,6 @@ class MypageWalletApp extends React.Component {
         self.setState({
           topupEnabled: status.topupEnabled,
           topupDevMode: status.devMode,
-          topupDenominations: status.denominations,
         });
       }
     });
@@ -86,7 +84,6 @@ class MypageWalletApp extends React.Component {
       state.showTopupModal && React.createElement(WalletTopupModal, {
         i18n: this.props.i18n,
         balance: this.props.balance_cents || 0,
-        denominations: state.topupDenominations,
         devMode: state.topupDevMode,
         onSuccess: this.handleTopupSuccess,
         onClose: this.handleCloseTopup,

@@ -244,9 +244,6 @@
         - if logged_in? && @listing.author == @current_user
           = link_to t('lamprey.listings.set_price'), edit_listing_path(@listing), class: "raku-cta-btn raku-cta-btn--ghost"
       .raku-price-box__note= t('lamprey.listings.price_note')
-      -# Freemius は USD 建て請求のため、円価格の近くに USD 目安を示す（レート設定時のみ）
-      - if @listing.price && @listing.price_cents.to_i.positive? && FreemiusPricing.configured?
-        .raku-price-box__note= t('lamprey.listings.usd_billing_note', usd: FreemiusPricing.format_usd(FreemiusPricing.usd_cents_for_jpy(@listing.price_cents.to_i)), jpy: number_with_delimiter(@listing.price_cents.to_i))
 
       -# Issue #106 Phase 2b: 評価は出品レビュー（Testimonial）の集計値。
       -# 「評価あり」の判定は reviews_count を正とする（avg_rating > 0 は正規化前の

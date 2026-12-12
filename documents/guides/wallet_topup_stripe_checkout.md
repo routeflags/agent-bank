@@ -1,19 +1,21 @@
 # ウォレットの任意額チャージ（Stripe Checkout）
 
 - 対象 Issue: #178（任意額チャージを Stripe Checkout に置き換える）
-- 関連: #168（課金の Stripe 統一）, #171（Webhook 受信基盤）, #180（Freemius 撤去）
+- 関連: #168（課金の Stripe 統一）, #171（Webhook 受信基盤）, #180（Freemius 撤去・
+  完了済み）
 - 実装計画: `documents/plans/dev/20261216_issue178_stripe_checkout_topup.md`
 
 ## 1. 何が変わったか
 
 | 項目 | 変更前 | 変更後 |
 |---|---|---|
-| チャージ額 | Freemius の固定額プラン（`plan_id`）のみ | **100円〜10,000円の任意額**（円単位） |
-| 決済画面 | Freemius hosted checkout | **Stripe Checkout**（カード・3DS 対応） |
+| チャージ額 | 固定額プラン（`plan_id`）のみ | **100円〜10,000円の任意額**（円単位） |
+| 決済画面 | 旧プロバイダの hosted checkout | **Stripe Checkout**（カード・3DS 対応） |
 | ウォレット通貨 | USD | **JPY** |
-| 加算トリガ | Freemius Webhook / dev 擬似決済 | **Stripe Webhook（`checkout.session.completed`）** / dev 擬似決済 |
+| 加算トリガ | 旧プロバイダの Webhook / dev 擬似決済 | **Stripe Webhook（`checkout.session.completed`）** / dev 擬似決済 |
 
-Freemius の Webhook（`POST /webhooks/freemius`）自体は #180 まで残している。
+旧プロバイダ（Freemius）の Webhook とリターンページは #180 で撤去済み
+（`POST /webhooks/freemius` と `GET /freemius/return` は 404）。
 
 ## 2. フロー
 
@@ -54,7 +56,7 @@ POST /webhooks/stripe（checkout.session.completed）
 | `amount_cents` 100〜10,000 の整数 | 200 `{ checkout_url, session_id, cancel_url, amount_cents, currency: "JPY", provider: "stripe" }` |
 | 範囲外（99 / 0 / 10,001） | 422 `error_type=amount_out_of_range` |
 | 非整数（`500.5`、空、負） | 422 `error_type=invalid_amount` |
-| `plan_id` のみ | 422 `error_type=plan_id_removed`（Freemius 経路は廃止） |
+| `plan_id` のみ | 422 `error_type=invalid_amount`（固定額プランは無い） |
 | Stripe 未設定 / 管理画面で停止（`active=false`） | 503 `error_type=payment_unconfigured` |
 | Stripe API エラー | 502 `error_type=checkout_failed` |
 | 既存 USD ウォレットが残っている | 503 `error_type=wallet_currency_mismatch` |
@@ -75,13 +77,12 @@ development 専用（擬似決済 `dev_pi_*` を確定する）。それ以外�
   "reason": null,
   "min_amount_cents": 100,
   "max_amount_cents": 10000,
-  "currency": "JPY",
-  "denominations": [],
-  "fixed_prepaid_available": false
+  "currency": "JPY"
 }
 ```
 
-`denominations` は常に空配列（フロントはこれを見て任意額モードになる）。
+固定額プランは無い（#180 で `denominations` / `fixed_prepaid_available` を撤去）。
+フロントは `min_amount_cents` / `max_amount_cents` の範囲で任意額を入力する。
 
 ## 4. 運用手順
 
@@ -181,10 +182,6 @@ Stripe の本番 API は叩かない（`Stripe::Checkout::Session.create` を全
 
 ## 8. 未対応（別 Issue）
 
-- Freemius の完全撤去（Webhook・クライアント・プラン定義）: **#180**
-  - 注意: `POST /webhooks/freemius` は今も `Wallet#topup!` で加算する。API の
-    `plan_id` は 422 で停止済みだが、Freemius の hosted checkout リンクがどこかに
-    残っていると購入→加算が可能。集客前にリンクが無効であることを確認する。
 - チャージに対する Stripe 手数料の扱い（現在はプラットフォーム負担、クレジットは満額）
 - 返金（チャージ分の払い戻し）と自動リチャージの Stripe 化
 - 非同期決済（`checkout.session.async_payment_succeeded`）の購読と、`amount_mismatch`

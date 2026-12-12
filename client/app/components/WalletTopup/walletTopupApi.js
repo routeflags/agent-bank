@@ -17,15 +17,14 @@ export function jsonHeaders() {
   };
 }
 
-// Top-up availability (Issue #34, #46): keeps button labels in sync with
+// Top-up availability (Issue #34): keeps button labels in sync with
 // the server payment configuration.
 //
-// Resolves to { topupEnabled, devMode, denominations, fixedAvailable },
-// or null when the status cannot be determined (callers keep their
-// optimistic defaults; the server remains the source of truth on submit).
+// Resolves to { topupEnabled, devMode }, or null when the status cannot be
+// determined (callers keep their optimistic defaults; the server remains the
+// source of truth on submit).
 //
-// Fixed prepaid denominations (plan_id / USD / JPY) come from
-// FreemiusTopupPlans; dev_mode pseudo-payment is development only.
+// 固定額プランは無い（任意額のみ）。dev_mode の擬似決済は development のみ。
 export function fetchTopupStatus() {
   return fetch('/api/v1/wallet_topup/status', {
     method: 'GET',
@@ -40,8 +39,6 @@ export function fetchTopupStatus() {
       return {
         topupEnabled: !!data.topup_enabled,
         devMode: !!data.dev_mode,
-        denominations: data.denominations || [],
-        fixedAvailable: !!(data.fixed_prepaid_available || (data.denominations && data.denominations.length > 0)),
       };
     })
     .catch(function () {
