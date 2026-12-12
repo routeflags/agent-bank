@@ -106,6 +106,10 @@ module Kassi
     # Enabling HSTS and secure cookies is not a possiblity because of potential reuse of domains without HTTPS
     config.middleware.insert_before Rack::Sendfile, ::EnforceSsl
 
+    # public/system（Paperclip のアップロード保存先）は画像だけを配信する。
+    # ActionDispatch::Static より前で止める必要がある（Issue #158）。
+    config.middleware.insert_before Rack::Sendfile, ::PublicUploadGuard
+
     # Handle cookies with old key
     config.middleware.use Rack::MethodOverride
 

@@ -966,6 +966,14 @@ en:
     your_email_address: Your email address
   errors:
     messages:
+      # Rejection reasons for image uploads (Issue #158).
+      attachment_content_type_invalid: is not an allowed file type. Choose a JPG, PNG, GIF or WebP image
+      attachment_extension_invalid: has a file extension that is not allowed. Choose a JPG, PNG, GIF or WebP image
+      attachment_file_too_large: is too large (limit %{count})
+      spoofed_media_type: does not match its file extension or Content-Type. Choose a real image file
+      landing_page_asset_extension_invalid: Upload a JPG, PNG, GIF or WebP image
+      landing_page_asset_content_type_invalid: This file could not be read as an image. Upload a JPG, PNG, GIF or WebP image
+      landing_page_asset_too_large: This image is too large. Upload a file of 10MB or less
       password_confirmation_mismatch: does not match the new password
       invalid_date: is not a valid date
       invalid_time: is not a valid time

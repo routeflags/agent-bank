@@ -281,7 +281,10 @@ default: &default_settings
   # ----------------------------------------------------------------
 
   # Max filesize for uploaded image (bytes)
-  max_image_filesize: 104857600
+  # 実際の上限は ImageAttachmentValidation（モデル検証）で 10MB（Issue #158）。
+  # ここはブラウザ側の事前チェック（S3 直アップロードのポリシー）用で、
+  # サーバー側の判定より緩くしない。
+  max_image_filesize: 10485760
 
   # width/height for "original" sized image, i.e. the largest image we store.
   # Please note, this does NOT mean that user can not upload images larger than

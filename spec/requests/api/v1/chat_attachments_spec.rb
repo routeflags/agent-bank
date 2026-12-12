@@ -71,6 +71,17 @@ RSpec.describe "Api::V1::ChatAttachments", type: :request do
 
         expect(response.status).to eq(422)
       end
+
+      it "HTML を画像と偽っても 422（Issue #158）" do
+        html = "<html><body><script>alert(document.cookie)</script></body></html>"
+        upload = Rack::Test::UploadedFile.new(
+          StringIO.new(html), "image/png", original_filename: "evil.png"
+        )
+
+        post "/api/v1/chat_sessions/#{chat_session.id}/attachments", params: { image: upload }
+
+        expect(response.status).to eq(422)
+      end
     end
   end
 

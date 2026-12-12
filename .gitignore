@@ -17,14 +17,10 @@ old_databases.sql
 .bundle
 .sass-cache/
 capybara*
-public/system/favicons
-public/system/images
-public/system/listing_images
-public/system/people
-public/system/cover_photos/
-public/system/logos/
-public/system/small_cover_photos/
-public/system/wide_logos/
+# アップロードされたユーザーデータ（Paperclip の保存先は public/system、Issue #158）。
+# 配下を丸ごと無視し、Paperclip が生成する設定ファイルだけを追跡する。
+public/system/*
+!public/system/paperclip_attachments.yml
 .loadpath
 .project
 cg.sh

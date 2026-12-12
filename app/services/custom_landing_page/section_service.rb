@@ -97,6 +97,9 @@ module CustomLandingPage
     # but since ActiveStorage does not support key prefixes, have to explicitly defined required key
     # and perform upload here
     def create_blob(http_uploaded_file)
+      # 画像以外（HTML / SVG など）は保存前に拒否する（Issue #158）。
+      AssetValidator.validate!(http_uploaded_file)
+
       io = http_uploaded_file.open
 
       blob = ActiveStorage::Blob.new

@@ -12,6 +12,10 @@
 | TLS 強制とセッション Cookie の `secure` | `config/environments/production.rb` + `config/initializers/session_store.rb` | `FORCE_SSL`（または `APP_DOMAIN` に `https://`） |
 | セッション Cookie のシリアライザ | `config/initializers/cookies_serializer.rb` | （コード側で固定: `:json`。Issue #163） |
 | デバッグ用の `/test_design/:page` の廃止 | `config/routes.rb` から経路を削除（コントローラ・ビューも削除） | （設定なし。Issue #162） |
+| 画像アップロードの許可形式と `/system/` の配信制限 | `ImageAttachmentValidation` / `PublicUploadGuard` | （コード側で固定: 画像のみ・上限は 5〜10MB。Issue #158） |
+
+> 画像アップロードの保存先・公開範囲・許可形式は
+> `documents/guides/upload_security.md`（Issue #158）にまとめている。
 
 > 管理者パスワードのローテーション（オーナー承認が必要な操作）は本ドキュメントの
 > 「6. 管理者パスワードのローテーション」に手順のみを記載している。パスワードの値は
