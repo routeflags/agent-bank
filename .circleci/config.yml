@@ -173,9 +173,54 @@ jobs:
           name: npm lint
           command: if [[ "$CIRCLE_NODE_INDEX" == "1" || "$CIRCLE_NODE_TOTAL" == "1" ]] ; then npm run lint ; fi
           working_directory: client
+  # 依存関係の脆弱性（bundler-audit）と Rails の静的解析（brakeman）。
+  # 新しく検出されたものはジョブを落とす。見送るものは .bundler-audit.yml /
+  # config/brakeman.ignore に理由付きで記録する（棚卸し: documents/guides/dependency_security_audit.md）。
+  security:
+    parallelism: 1
+    resource_class: small
+    # Call bash as interactive login shell to make sure nvm is loaded through .bashrc
+    shell: /bin/bash -ileo pipefail
+    docker:
+      - image: cimg/ruby:3.4.13-browsers
+        environment:
+          NODE_VERSION: 18.16.0
+          BUNDLE_PATH: vendor/bundle
+          BUNDLE_JOBS: 4
+          BUNDLE_RETRY: 3
+          RUBYOPT: "-W0"
+    steps:
+      - checkout
+      - restore_cache:
+          keys:
+            - bundler-cache-v-9-{{ checksum "Gemfile.lock" }}
+      - run:
+          name: install system deps
+          command: script/ci-install-deps.sh
+      - run:
+          name: Update rubygems and bundler
+          command: gem update --system --no-document
+      - run:
+          name: Configure bundler
+          command: bundle config set --local without development
+      - run:
+          name: bundle install
+          command: bundle check || bundle install
+      - save_cache:
+          key: bundler-cache-v-9-{{ checksum "Gemfile.lock" }}
+          paths:
+            - vendor/bundle
+            - ~/.bundle
+      - run:
+          name: bundler-audit
+          command: bundle exec bundler-audit check --update
+      - run:
+          name: brakeman
+          command: bundle exec brakeman -q -z --no-pager
 workflows:
   version: 2
   test:
     jobs:
       - test
       - lint
+      - security

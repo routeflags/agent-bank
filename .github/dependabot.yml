@@ -1,0 +1,80 @@
+# 依存関係の更新 PR を週次で受け取る（Issue #160）。
+#
+# 方針:
+#   - パッチ更新は 1 本にまとめる（レビュー負荷を下げる）。メジャー更新は個別 PR。
+#   - 取り込み判断は documents/guides/dependency_security_audit.md の棚卸しに従う。
+#     見送るものは .bundler-audit.yml / config/brakeman.ignore に理由付きで記録する。
+#   - CI（CircleCI の security ジョブ）が緑になることをマージ条件にする。
+version: 2
+
+updates:
+  - package-ecosystem: bundler
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Tokyo
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+      - bundler
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      bundler-patch:
+        applies-to: version-updates
+        update-types:
+          - patch
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Tokyo
+    open-pull-requests-limit: 3
+    labels:
+      - dependencies
+      - npm
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      root-npm-patch:
+        applies-to: version-updates
+        update-types:
+          - patch
+
+  - package-ecosystem: npm
+    directory: /client
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Tokyo
+    open-pull-requests-limit: 3
+    labels:
+      - dependencies
+      - npm
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      client-npm-patch:
+        applies-to: version-updates
+        update-types:
+          - patch
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Tokyo
+    open-pull-requests-limit: 3
+    labels:
+      - dependencies
+      - github-actions
+    commit-message:
+      prefix: "chore(ci)"
