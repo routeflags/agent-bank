@@ -17,6 +17,15 @@ config.output = {
 
 config.module = config.module || {};
 config.module.rules = config.module.rules || [];
+
+// react-on-rails' client entry imports `react-dom/server` for prerendering.
+// Every react_component call in this app passes prerender: false, so the
+// server renderer (~490 kB of source in React 18) is dead weight in the
+// browser bundles. The server bundle (webpack.server.config.js) keeps the
+// real module.
+config.resolve.alias = Object.assign({}, config.resolve.alias, {
+  'react-dom/server': false,
+});
 config.module.rules.push(
   {
     test: /\.js$/,
@@ -47,6 +56,11 @@ config.module.rules.push(
               modules: {
                 mode: 'local',
                 localIdentName: '[name]__[local]__[hash:base64:5]',
+
+                // Components import the class map as `import css from
+                // './X.css'`; without the default export (css-loader >= 5
+                // default) every `css.foo` would be undefined.
+                namedExport: false,
               },
             },
           },

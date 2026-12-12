@@ -25,7 +25,7 @@
 
 import { Component } from 'react';
 import PropTypes from 'prop-types';
-import ReactDOM from 'react-dom';
+import { createRoot } from 'react-dom/client';
 
 import css from './Portal.css';
 
@@ -34,16 +34,17 @@ class Portal extends Component {
     this.element = document.createElement('div');
     this.element.className = css.root;
     this.props.parentElement.appendChild(this.element);
+
+    // React 18 renders through a root instead of ReactDOM.render(). The root
+    // owns the detached element until componentWillUnmount() unmounts it.
+    this.root = createRoot(this.element);
     this.componentDidUpdate();
   }
   componentDidUpdate() {
-    ReactDOM.render(
-      this.props.children,
-      this.element
-    );
+    this.root.render(this.props.children);
   }
   componentWillUnmount() {
-    ReactDOM.unmountComponentAtNode(this.element);
+    this.root.unmount();
     this.props.parentElement.removeChild(this.element);
   }
   render() {
@@ -53,7 +54,7 @@ class Portal extends Component {
 
 Portal.propTypes = {
   parentElement: PropTypes.object.isRequired, // eslint-disable-line react/forbid-prop-types
-  children: PropTypes.object, // eslint-disable-line react/forbid-prop-types
+  children: PropTypes.node,
 };
 
 export default Portal;

@@ -13,7 +13,6 @@ const MiniCssExtractPlugin = require('mini-css-extract-plugin');
 module.exports = {
   context: __dirname,
   entry: [
-    '@babel/polyfill',
     './app/startup/serverRegistration',
   ],
   output: {

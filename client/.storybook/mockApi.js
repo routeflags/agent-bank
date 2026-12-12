@@ -17,6 +17,3 @@ export const linkTo = () => {};
 export const specs = (spec) => {
   spec();
 };
-
-export const describe = describe;
-export const it = it;

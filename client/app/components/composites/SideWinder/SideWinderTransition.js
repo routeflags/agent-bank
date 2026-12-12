@@ -1,85 +1,92 @@
 /* eslint-disable react/no-set-state  */
 
-import { Component } from 'react';
+import { Children, Component, cloneElement, createRef } from 'react';
 import PropTypes from 'prop-types';
-import { div } from 'r-dom';
+import { CSSTransition } from 'react-transition-group';
+import r from 'r-dom';
 
 import css from './SideWinder.css';
 
-// ReactTransitionGroup is a low level animation API that handles
-// component mounting, unmounting and leaving/entering between
-// animation states. It works by calling certain lifecycle methods on
-// its child component that can then asynchronously handle the
-// transitions to other states.
+// SideWinderTransition drives the open/close animation of the side menu.
 //
-// This component implements the required lifecycle methods to add
-// state classes to its container, allowing for CSS styles to attach
-// to transitions properly.
+// The animation itself lives in SideWinder.css as state classes on <body>
+// (`transitionVisible` / `transitionOpen` / `transitionEntering` /
+// `transitionLeaving`), so that the CSS can also reach the overlay and the
+// page content pushed aside by the menu. react-transition-group only decides
+// when the menu element must be mounted and unmounted; its lifecycle callbacks
+// are translated into those body classes.
 //
-// The component also attaches state classes to document.body for
-// styling other components outside the current render tree position.
-//
-// See: https://facebook.github.io/react/docs/animation.html#reacttransitiongroup
+// See: https://reactcommunity.org/react-transition-group/css-transition
 class SideWinderTransition extends Component {
   constructor(props) {
     super(props);
-    this.state = {
-      open: true,
-      entering: false,
-      leaving: false,
-    };
+
+    this.nodeRef = createRef();
+    this.handleEnter = this.handleEnter.bind(this);
+    this.handleEntered = this.handleEntered.bind(this);
+    this.handleExit = this.handleExit.bind(this);
+    this.handleExited = this.handleExited.bind(this);
   }
   componentWillUnmount() {
-    document.body.classList.remove(css.transitionVisible);
+    this.clearBodyClasses();
+  }
+  clearBodyClasses() {
+    document.body.classList.remove(
+      css.transitionVisible,
+      css.transitionOpen,
+      css.transitionEntering,
+      css.transitionLeaving,
+    );
+  }
+  handleEnter() {
+    document.body.classList.add(
+      css.transitionVisible,
+      css.transitionOpen,
+      css.transitionEntering,
+    );
+  }
+  handleEntered() {
     document.body.classList.remove(css.transitionEntering);
-    document.body.classList.remove(css.transitionLeaving);
+  }
+  handleExit() {
     document.body.classList.remove(css.transitionOpen);
-    window.clearTimeout(this.enterTimeoutId);
-    window.clearTimeout(this.leaveTimeoutId);
+    document.body.classList.add(css.transitionLeaving);
   }
-  componentWillAppear(callback) {
-    callback();
-  }
-  componentWillEnter(callback) {
-    this.setState({ entering: true, open: true });
-    this.enterTimeoutId = window.setTimeout(callback, this.props.enterTimeout);
-  }
-  componentDidEnter() {
-    this.setState({ entering: false });
-  }
-  componentWillLeave(callback) {
-    this.setState({ leaving: true, open: false });
-    this.leaveTimeoutId = window.setTimeout(callback, this.props.leaveTimeout);
-  }
-  componentDidLeave() {
-    this.setState({ leaving: false });
+  handleExited() {
+    this.clearBodyClasses();
   }
   render() {
-    document.body.classList.add(css.transitionVisible);
+    // CSSTransition needs a ref to the element it animates; the element itself
+    // is created by the caller (SideWinder), so clone it to attach the ref.
+    const element = cloneElement(Children.only(this.props.children), {
+      ref: this.nodeRef,
+    });
 
-    if (this.state.entering) {
-      document.body.classList.add(css.transitionEntering);
-    } else {
-      document.body.classList.remove(css.transitionEntering);
-    }
-
-    if (this.state.leaving) {
-      document.body.classList.add(css.transitionLeaving);
-    } else {
-      document.body.classList.remove(css.transitionLeaving);
-    }
-
-    if (this.state.open) {
-      document.body.classList.add(css.transitionOpen);
-    } else {
-      document.body.classList.remove(css.transitionOpen);
-    }
-
-    return div({ className: css.transition }, this.props.children);
+    return r(CSSTransition, {
+      in: this.props.in,
+      timeout: {
+        enter: this.props.enterTimeout,
+        exit: this.props.leaveTimeout,
+      },
+      classNames: {
+        enter: css.transitionEntering,
+        enterActive: css.transitionEntering,
+        exit: css.transitionLeaving,
+        exitActive: css.transitionLeaving,
+      },
+      mountOnEnter: true,
+      unmountOnExit: true,
+      nodeRef: this.nodeRef,
+      onEnter: this.handleEnter,
+      onEntered: this.handleEntered,
+      onExit: this.handleExit,
+      onExited: this.handleExited,
+    }, element);
   }
 }
 
 SideWinderTransition.propTypes = {
+  in: PropTypes.bool.isRequired,
   enterTimeout: PropTypes.number.isRequired,
   leaveTimeout: PropTypes.number.isRequired,
   children: PropTypes.any, // eslint-disable-line react/forbid-prop-types

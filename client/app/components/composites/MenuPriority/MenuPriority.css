@@ -2,7 +2,7 @@
   display: flex;
   align-items: center;
 
-  @nest :global(.js-enabled) & {
+  :global(.js-enabled) & {
     visibility: hidden;
 
     &.noPriorityLinks,

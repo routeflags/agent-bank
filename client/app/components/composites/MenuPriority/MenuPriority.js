@@ -1,6 +1,5 @@
 import { Component } from 'react';
 import PropTypes from 'prop-types';
-import ReactDOM from 'react-dom';
 import r, { div, a } from 'r-dom';
 import _ from 'lodash';
 import classNames from 'classnames';
@@ -87,7 +86,7 @@ class MenuPriority extends Component {
 
   updateNav(linksParam) {
     const links = linksParam || [];
-    const menuButtonDOMNode = ReactDOM.findDOMNode(this.hiddenLinksMounted);
+    const menuButtonDOMNode = this.hiddenLinksMounted;
     const menuButtonWidth = menuButtonDOMNode != null ? menuButtonDOMNode.offsetWidth : 0;
     const availableSpace = this.menuPriorityMounted.offsetWidth - menuButtonWidth - EXTRA_SPACING_RIGHT;
 
@@ -135,7 +134,7 @@ class MenuPriority extends Component {
     const extraMenuProps = Object.assign({
       className: css.hiddenLinks,
       content: this.state.hiddenLinks,
-      ref: (c) => {
+      innerRef: (c) => {
         this.hiddenLinksMounted = c;
       },
     }, fallbackLabel);

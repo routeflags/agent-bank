@@ -43,7 +43,7 @@
 |--------|-----------|------|
 | Ruby | 3.4.10 | `rbenv` 等 |
 | MySQL | 8.x | `sharetribe_development` / `sharetribe_test` |
-| Node.js | 18.16 | アセットビルド時のみ |
+| Node.js | 22.24.0 | アセットビルド時のみ |
 
 リポジトリのセットアップ（[local_development_setup.md](./local_development_setup.md) 参照）に加えて:
 
