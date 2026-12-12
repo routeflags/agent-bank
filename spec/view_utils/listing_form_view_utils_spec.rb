@@ -1,11 +1,15 @@
 [
   "app/view_utils/listing_form_view_utils",
+  "app/view_utils/listing_process_selector",
   "app/services/result"
 ].each { |file| require_relative "../../#{file}" }
 
 require 'pry'
+require 'action_controller'
 require 'active_support'
 require 'active_support/core_ext/object'
+require 'ostruct'
+require 'possibly'
 
 describe ListingFormViewUtils do
   describe "#build_listing_params" do
@@ -21,16 +25,33 @@ describe ListingFormViewUtils do
         units: []
       )
     end
-    let(:community) { double(currency: "JPY", hide_expiration_date: true, id: 3) }
-    let(:listing_params) do
+    let(:community) do
+      double(currency: "JPY",
+             hide_expiration_date: true,
+             id: 3,
+             active_payment_types: payment_types,
+             transaction_processes: processes)
+    end
+    # shape の process と同じ向きの process（本番相当: none / preauthorize）
+    let(:processes) do
+      [
+        OpenStruct.new(id: 2, process: :none, author_is_seller: true),
+        OpenStruct.new(id: 3, process: :preauthorize, author_is_seller: true)
+      ]
+    end
+    let(:payment_types) { nil }
+
+    def listing_params_with(extra = {})
       ActionController::Parameters.new(
         listing: {
           title: "AIペルソナ",
           description: "説明",
           unit: ""
-        }
+        }.merge(extra)
       )
     end
+
+    let(:listing_params) { listing_params_with }
 
     it "実行モードが送信されない新規出品をオンライン実行にする" do
       result = described_class.build_listing_params(shape, "uuid", listing_params, community)
@@ -72,6 +93,57 @@ describe ListingFormViewUtils do
 
       expect(result.success).to eq(true)
       expect(result.data).to include(skill_markdown: "- Python\n- 英語会話")
+    end
+
+    # Issue #189: shape の process（none）に固定されず、決済ありを選べる
+    context "決済設定が有効な marketplace" do
+      let(:payment_types) { :stripe }
+
+      it "オンライン決済を選ぶと preauthorize の出品になる" do
+        result = described_class.build_listing_params(
+          shape, "uuid", listing_params_with(online_payments: "1"), community
+        )
+
+        expect(result.success).to eq(true)
+        expect(result.data).to include(transaction_process_id: 3)
+      end
+
+      it "選択が無い新規出品は preauthorize を既定にする" do
+        result = described_class.build_listing_params(shape, "uuid", listing_params, community)
+
+        expect(result.success).to eq(true)
+        expect(result.data).to include(transaction_process_id: 3)
+      end
+
+      it "保存し直しても preauthorize のままになる" do
+        result = described_class.build_listing_params(
+          shape, "uuid", listing_params, community,
+          current_transaction_process_id: 3
+        )
+
+        expect(result.success).to eq(true)
+        expect(result.data).to include(transaction_process_id: 3)
+      end
+
+      it "オンライン決済の選択は listing の属性に残らない" do
+        result = described_class.build_listing_params(
+          shape, "uuid", listing_params_with(online_payments: "1"), community
+        )
+
+        expect(result.success).to eq(true)
+        expect(result.data).not_to include(:online_payments)
+      end
+    end
+
+    context "決済設定が無い marketplace" do
+      it "shape の process をそのまま使う" do
+        result = described_class.build_listing_params(
+          shape, "uuid", listing_params_with(online_payments: "0"), community
+        )
+
+        expect(result.success).to eq(true)
+        expect(result.data).to include(transaction_process_id: 2)
+      end
     end
   end
 

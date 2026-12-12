@@ -411,6 +411,14 @@ window.ST = window.ST || {};
     };
     togglePrice(); //initialize
 
+    // 決済なしを選んだら手数料の説明を隠す（Issue #189）
+    var $onlinePayments = $('input[name="listing[online_payments]"]');
+    var togglePaymentFeeNote = function() {
+      $('.js-payment-fee-note').toggle($onlinePayments.filter(':checked').val() !== "0");
+    };
+    $onlinePayments.change(togglePaymentFeeNote);
+    togglePaymentFeeNote();
+
     var $unit = $(".js-listing-unit");
 
     if ($unit.length) {

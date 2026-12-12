@@ -200,7 +200,8 @@ class ListingsController < ApplicationController
       @listing.uuid_object,
       params,
       @current_community,
-      default_run_mode: @listing.default_run_mode.presence || "run_online"
+      default_run_mode: @listing.default_run_mode.presence || "run_online",
+      current_transaction_process_id: @listing.transaction_process_id
     )
 
     unless result.success
@@ -335,10 +336,16 @@ class ListingsController < ApplicationController
     @numeric_field_ids = numeric_field_ids(@custom_field_questions)
 
     shape = get_shape(Maybe(params)[:listing_shape].to_i.or_else(nil))
-    process = @listing_presenter.get_transaction_process(community_id: @current_community.id, transaction_process_id: shape[:transaction_process_id])
 
-    @listing.transaction_process_id = shape[:transaction_process_id]
+    # 決済あり / なしは出品ごとの選択として扱う。保存済みの出品は現在の
+    # process を維持し、新規出品は決済設定が有効なら決済ありを既定にする
+    # （Issue #189）。
+    @listing.transaction_process_id = listing_process_selector(shape).resolve(
+      current_process_id: @listing.new_record? ? nil : @listing.transaction_process_id
+    )
     @listing.listing_shape_id = shape[:id]
+
+    process = @listing_presenter.get_transaction_process(community_id: @current_community.id, transaction_process_id: @listing.transaction_process_id)
 
     payment_type = @current_community.active_payment_types || :none
     allow_posting, error_msg = payment_setup_status(
@@ -457,6 +464,13 @@ class ListingsController < ApplicationController
 
   def get_shape(listing_shape_id)
     @current_community.shapes.find(listing_shape_id)
+  end
+
+  def listing_process_selector(shape)
+    ListingProcessSelector.new(
+      community: @current_community,
+      default_process_id: shape[:transaction_process_id]
+    )
   end
 
   # Create image sizes that might be missing

@@ -217,7 +217,9 @@ class ListingPresenter < MemoisticPresenter
     payment_type = supported.size > 1 ? supported : supported.first
 
     currency = @current_community.currency
-    process_id = shape ? shape[:transaction_process_id] : @listing.transaction_process_id
+    # 手数料の表示は listing が持つ process に従う。shape の process は既定値に
+    # すぎず、決済あり / なしは出品ごとに選べるため（Issue #189）。
+    process_id = @listing.transaction_process_id || (shape && shape[:transaction_process_id])
     process = get_transaction_process(community_id: @current_community.id, transaction_process_id: process_id)
 
     case [payment_type, process]
@@ -273,6 +275,13 @@ class ListingPresenter < MemoisticPresenter
 
   def payment_settings_api
     TransactionService::API::API.settings
+  end
+
+  def listing_process_selector
+    @listing_process_selector ||= ListingProcessSelector.new(
+      community: @current_community,
+      default_process_id: shape ? shape[:transaction_process_id] : @listing.transaction_process_id
+    )
   end
 
   def unit_options
@@ -331,6 +340,16 @@ class ListingPresenter < MemoisticPresenter
   end
 
   def payments_enabled?
+    process == :preauthorize
+  end
+
+  # 出品フォームで決済あり / なしを選べるか（Issue #189）。
+  def online_payments_selectable?
+    listing_process_selector.selectable?
+  end
+
+  # この出品が決済ありか。フォームの選択肢の初期値に使う。
+  def online_payments_selected?
     process == :preauthorize
   end
 

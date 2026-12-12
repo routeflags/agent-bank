@@ -1,0 +1,11 @@
+-# 決済あり / なしは出品ごとに選ぶ（Issue #189）。
+-# 決済が設定されていない marketplace では選択肢を出さない。
+- if @listing_presenter.online_payments_selectable?
+  .inline-label-container.payment-process-container
+    %span.inline= t(".label")
+    = radio_button_tag "listing[online_payments]", "1", @listing_presenter.online_payments_selected?, :id => "listing_online_payments_true"
+    = label_tag "listing_online_payments_true", t(".online_payments"), :class => "radiobutton"
+    = radio_button_tag "listing[online_payments]", "0", !@listing_presenter.online_payments_selected?, :id => "listing_online_payments_false"
+    = label_tag "listing_online_payments_false", t(".no_online_payments"), :class => "radiobutton"
+    .payment-process-hint
+      %small= t(".hint")

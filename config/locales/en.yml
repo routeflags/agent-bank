@@ -1605,6 +1605,11 @@ en:
         label: Listing status
         open: Open
         closed: Closed
+      payment_process:
+        label: Payment
+        online_payments: Online payment (credit card)
+        no_online_payments: No payment (inquiry only)
+        hint: With online payment, buyers can pay by card. Your payment account must be ready to receive payments.
       price:
         price: Price (JPY / 1M tokens, half-width numbers)
         per: per
