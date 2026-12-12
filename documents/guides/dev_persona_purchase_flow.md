@@ -1,5 +1,13 @@
 # 購入→チャット利用の再現手順（開発環境）
 
+> **Issue #180 で廃止**: 本ドキュメントが前提にしている Freemius（Webhook
+> `POST /webhooks/freemius`、`/freemius/return`、固定額プラン `plan_id`、環境変数
+> `FREEMIUS_*` / `PRODUCT_*`）は撤去済み。課金は Stripe に統一されており
+> （#168）、現行の導線は
+> [wallet_topup_stripe_checkout.md](./wallet_topup_stripe_checkout.md) と
+> [monthly_plans_stripe_billing.md](./monthly_plans_stripe_billing.md) を参照する。
+> 以下は当時の記録（履歴）。Freemius の手順は実行しても動かない。
+
 > **Issue #84 で撤去済み**: dev 専用の購入再現（`POST /api/v1/dev/persona_purchases`、
 > `DevPersonaPurchase`、`lamprey:dev:grant_persona`）は撤去した。チャット開始の判定は
 > 残高ゲート（#51）に一本化されている。開発・検証での付与は管理者の手動付与

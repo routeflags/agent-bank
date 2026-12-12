@@ -2,7 +2,8 @@
 
 require "spec_helper"
 
-# Issue #62: Freemius 設定済みならチャージボタンは「準備中」にならない。
+# チャージ可否のステータス API（Issue #34, #62）。課金は Stripe に統一済み
+# （Issue #180 で旧プロバイダの固定額プランは撤去）。
 #
 # ChatPanel は起動時に GET /api/v1/wallet_topup/status を叩く。
 # Issue #85: ボタン文言は常に「追加する」。topup_enabled=false のときは
@@ -41,8 +42,8 @@ describe "チャージ可否のステータス API", type: :request do
     expect(payload["min_amount_cents"]).to eq(100)
     expect(payload["max_amount_cents"]).to eq(10_000)
     expect(payload["currency"]).to eq("JPY")
-    # 固定額プランは廃止。クライアントは空配列を見て任意額モードになる。
-    expect(payload["denominations"]).to eq([])
+    # 固定額プランは無い（キー自体を返さない）。
+    expect(payload).not_to have_key("denominations")
   ensure
     PaymentSettings.where(community_id: @community.id).delete_all
   end

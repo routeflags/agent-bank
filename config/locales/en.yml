@@ -2979,7 +2979,6 @@ en:
       rating_count: "(%{count})"
       rating_dash: "—"
       price_note: "Unit price per 1M tokens. Charged based on token usage"
-      usd_billing_note: "Estimated USD charge: approx. $%{usd} (converted from ¥%{jpy})"
       prev_image: "Previous image"
       next_image: "Next image"
       login_required: "Login required"
@@ -3044,12 +3043,6 @@ en:
       wallet_redirecting: "Redirecting to checkout…"
       wallet_add_credits: "Add credits"
       wallet_topup_unavailable_reason: "Top-up is currently unavailable (payments are not configured)."
-      topup_fixed_title: "Fixed-amount top-up"
-      topup_select_plan: "Choose an amount"
-      topup_fx_note: "JPY display is an estimate and may change with the exchange rate. The actual charge is in USD on the checkout page."
-      topup_usd_estimate: "approx. $%{usd} (charged in USD)"
-      topup_credit_label: "Top-up: ¥%{jpy}"
-      topup_invalid_plan: "The selected plan is unavailable. Please choose again."
       new_chat_title: "New chat"
       insufficient_tokens: "Not enough tokens."
       error_generic: "An error occurred."
@@ -3154,14 +3147,6 @@ en:
         heading: "Could not issue the token"
         name_blank: "Please enter a name."
         name_too_long: "The name must be %{max} characters or fewer."
-    freemius_return:
-      success_title: "Purchase complete"
-      success_body: "Your payment was received. Please wait a moment while your purchase is activated."
-      pending_note: "Activation may take a few seconds. If it is not reflected, please try again shortly."
-      invalid_signature: "The confirmation could not be verified. Your payment may still have completed. Please contact support if it is not reflected."
-      back_to_top: "Back to top"
-      back_to_mypage: "Back to mypage"
-      wallet_delay_note: "It may take a few seconds for the balance to update."
   # Monthly plans (Issue #179)
   monthly_plans:
     title: Monthly plans

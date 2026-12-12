@@ -2,7 +2,7 @@
 
 # Wallet top-up API controller (Issue #34, #46, #178).
 #
-# チャージの経路（Issue #178 で Freemius 固定額から Stripe Checkout へ置換）:
+# チャージの経路:
 #   1. 任意額（Stripe）: POST with `amount_cents` (100円〜10,000円) →
 #      Stripe Checkout のホスト画面 URL を返す。確定は Webhook
 #      (`checkout.session.completed`) が行い、`Wallet#topup!` で冪等に加算する。
@@ -10,8 +10,8 @@
 #      POST with `amount_cents` → dev_pi_* の擬似 PaymentIntent、
 #      続く POST /confirm で加算する。Stripe キーなしでローカル検証するため。
 #
-# Freemius の固定額プラン経路（plan_id）は廃止した（Issue #178）。
-# Freemius Webhook 自体の撤去は #180 の範囲。
+# 課金は Stripe に一本化済み（Issue #168, #180）。旧プロバイダの固定額プラン
+# （plan_id）経路は受けない。
 #
 # 金額は JPY の「円」単位（ゼロ小数通貨）で、Stripe の `amount` と 1:1。
 #
@@ -43,8 +43,8 @@ module API
       # GET /api/v1/wallet_topup/status
       #
       # チャージが可能かどうかと、その理由を返す（ボタンの活性に使う）。
-      # Issue #178 で Stripe 前提に変更し、Freemius の固定プラン一覧は
-      # 返さない（`denominations` は常に空配列、クライアントは任意額モード）。
+      # 固定額プランは無いので、クライアントは `min_amount_cents` /
+      # `max_amount_cents` の範囲で任意額を入力する。
       def status
         render json: topup_status_payload
       end
@@ -52,10 +52,8 @@ module API
       # POST /api/v1/wallet_topup
       #
       # 任意額の Stripe Checkout を作る。応答はホスト画面の URL。
-      # 旧クライアントが plan_id だけを送ってきた場合は廃止を明示する
-      # （黙って金額 0 で処理しない）。
+      # `amount_cents` が無い／不正なら 422（金額なしでは決済を作らない）。
       def create
-        return render_plan_removed if legacy_plan_request?
         return create_dev_pseudo if dev_mode_topup?
 
         result = Checkout.new(
@@ -131,18 +129,6 @@ module API
 
       private
 
-      # Freemius の固定額プラン（plan_id）だけを送っている旧クライアント。
-      def legacy_plan_request?
-        params[:plan_id].present? && params[:amount_cents].blank?
-      end
-
-      def render_plan_removed
-        render json: {
-          error: "固定額プランは廃止されました。金額（100円〜10,000円）を指定してください",
-          error_type: "plan_id_removed"
-        }, status: :unprocessable_entity
-      end
-
       # Validates the topup amount is within the allowed range.
       #
       # @param amount_cents [Integer]
@@ -161,8 +147,7 @@ module API
 
       # チャージ可否のペイロード。
       #
-      # `denominations` は常に空配列（固定額プラン廃止）。クライアントはこの
-      # 空配列を見て任意額モードになる。
+      # 固定額プランは持たない（任意額のみ）。
       def topup_status_payload
         configured = stripe_configured?
         dev = dev_mode_topup?
@@ -175,9 +160,7 @@ module API
           reason: enabled ? nil : "payment_unconfigured",
           min_amount_cents: MIN_TOPUP_CENTS,
           max_amount_cents: MAX_TOPUP_CENTS,
-          currency: Checkout::CURRENCY,
-          denominations: [],
-          fixed_prepaid_available: false
+          currency: Checkout::CURRENCY
         }
       end
 

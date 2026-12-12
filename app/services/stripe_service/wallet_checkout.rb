@@ -3,8 +3,8 @@
 module StripeService
   # ウォレットの任意額チャージ（Stripe Checkout）を作る（Issue #178）。
   #
-  # Freemius の固定額プランに代わり、100円〜10,000円の任意額を Stripe の
-  # ホスト画面（カード・3DS 対応）で決済する。このクラスは Checkout Session の
+  # 100円〜10,000円の任意額を Stripe のホスト画面（カード・3DS 対応）で決済する。
+  # このクラスは Checkout Session の
   # 作成と試行記録（WalletTopupAttempt）だけを担う。残高の加算は
   # Webhook（StripeService::WebhookHandler）が `checkout.session.completed` で
   # 行う（ページ表示やリダイレクトで加算しない）。

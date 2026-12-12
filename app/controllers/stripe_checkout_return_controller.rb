@@ -9,12 +9,11 @@
 # ここで Stripe API を呼んだり返高を書き換えたりしない（戻りページの表示で
 # 金銭状態が変わらないことを保証する）。
 #
-# FreemiusReturnController と同じく layout false・認証フィルタスキップ・常時 200。
-# 決済後にブラウザが戻ってくるため、未ログイン（別ブラウザ・セッション切れ）
-# でも案内を出せる必要がある。
+# layout false・認証フィルタスキップ・常時 200。決済後にブラウザが戻ってくる
+# ため、未ログイン（別ブラウザ・セッション切れ）でも案内を出せる必要がある。
 #
 # Route: GET /stripe/checkout/success, GET /stripe/checkout/cancel
-# （config/routes.rb の /freemius/return の隣）
+# （config/routes.rb の Stripe Webhook の近く）
 class StripeCheckoutReturnController < ApplicationController
   skip_before_action :verify_authenticity_token,
                      :fetch_logged_in_user,
