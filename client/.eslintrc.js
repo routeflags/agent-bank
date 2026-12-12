@@ -9,16 +9,20 @@ module.exports = {
     'eslint:recommended',
     'plugin:react/recommended',
   ],
-  parser: 'babel-eslint',
+  parser: '@babel/eslint-parser',
   parserOptions: {
-    ecmaVersion: 6,
+    ecmaVersion: 2020,
     sourceType: 'module',
-    impliedStrict: true,
-    experimentalObjectRestSpread: true,
+    requireConfigFile: false,
+    babelOptions: {
+      presets: ['@babel/preset-env', '@babel/preset-react'],
+      plugins: [
+        ['@babel/plugin-proposal-decorators', { legacy: true }],
+      ],
+    },
   },
   plugins: [
     'react',
-    'babel',
   ],
   env: {
     browser: true,
@@ -124,7 +128,6 @@ module.exports = {
 
     // ESLint built-in 'Stylistic Issues' rules
     'array-bracket-spacing': 0,
-    'babel/array-bracket-spacing': 2,
     'block-spacing': 2,
     'brace-style': 2,
     'camelcase': 0,
@@ -137,14 +140,28 @@ module.exports = {
     'func-style': [1, 'expression', {
       allowArrowFunctions: true
     }],
-    'indent': 0,
-    'indent-legacy': [2, 2, {
+    'indent': [2, 2, {
       SwitchCase: 1,
       VariableDeclarator: {
         var: 2,
         let: 2,
         const: 2,
-      }
+      },
+      ignoredNodes: [
+        'JSXElement',
+        'JSXElement > *',
+        'JSXAttribute',
+        'JSXIdentifier',
+        'JSXNamespacedName',
+        'JSXMemberExpression',
+        'JSXSpreadAttribute',
+        'JSXExpressionContainer',
+        'JSXOpeningElement',
+        'JSXClosingElement',
+        'JSXText',
+        'JSXEmptyExpression',
+        'JSXSpreadChild',
+      ],
     }],
     'key-spacing': 2,
     'keyword-spacing': 2,
@@ -156,8 +173,7 @@ module.exports = {
       allowObjectStart: true,
       allowArrayStart: true,
     }],
-    'new-cap': 0,
-    'babel/new-cap': [2, {
+    'new-cap': [2, {
       "capIsNewExceptions": [
         "Immutable.List",
         "Immutable.Map",
@@ -177,13 +193,13 @@ module.exports = {
     'no-nested-ternary': 2,
     'no-new-object': 2,
     'no-plusplus': [2, { allowForLoopAfterthoughts: true }],
-    'no-spaced-func': 2,
+    'no-spaced-func': 0,
+    'func-call-spacing': 2,
     'no-trailing-spaces': 2,
     'no-underscore-dangle': 2,
     'no-unneeded-ternary': 2,
     'no-whitespace-before-property': 2,
-    'object-curly-spacing': 0,
-    'babel/object-curly-spacing': [2, 'always'],
+    'object-curly-spacing': [2, 'always'],
     'one-var': [2, 'never'],
     'operator-assignment': [2, 'always'],
     'operator-linebreak': [2, 'after'],
@@ -201,18 +217,15 @@ module.exports = {
 
     // ESLint built-in 'ECMAScript 6' rules
     'arrow-body-style': 2,
-    'arrow-parens': 0,
-    'babel/arrow-parens': [2, 'always'],
+    'arrow-parens': [2, 'always'],
     'arrow-spacing': 2,
-    'generator-star-spacing': 0,
-    'babel/generator-star-spacing': 2,
+    'generator-star-spacing': 2,
     'no-confusing-arrow': [2, { allowParens: true }],
     'no-duplicate-imports': 2,
     'no-useless-computed-key': 2,
     'no-useless-constructor': 2,
     'no-var': 2,
-    'object-shorthand': 0,
-    'babel/object-shorthand': 2,
+    'object-shorthand': 2,
     'prefer-arrow-callback': 2,
     'prefer-const': 2,
     'prefer-rest-params': 2,
@@ -232,9 +245,7 @@ module.exports = {
     'react/self-closing-comp': 2,
     'react/sort-comp': 2,
 
-    // eslint-plugin-babel rules
-    // NOTE: Rules fixing built-in ESLint rules are next to the
-    //       original rules they override.
-    'babel/no-await-in-loop': 2,
+    // ESLint built-in 'Async' rules
+    'no-await-in-loop': 2,
   }
 };

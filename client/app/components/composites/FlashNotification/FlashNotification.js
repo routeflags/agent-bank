@@ -1,7 +1,6 @@
 import { Component } from 'react';
 import PropTypes from 'prop-types';
-import RTG from 'react-transition-group';
-const { CSSTransitionGroup: ReactCSSTransitionGroup } = RTG;
+import { CSSTransition, TransitionGroup } from 'react-transition-group';
 import r, { div, p } from 'r-dom';
 import classNames from 'classnames';
 import Immutable from 'immutable';
@@ -125,36 +124,41 @@ class FlashNotification extends Component {
         .then(() => that.clearNotices(FLASH_CLEAR_TIMEOUT));
     }
 
-    return r(ReactCSSTransitionGroup,
+    const notifications = this.state.isMounted && this.props.messages.size > 0 ?
+      this.props.messages.map((msg) => (
+        msg.isRead ?
+          null :
+          r(CSSTransition, {
+            key: msg.content,
+            classNames: {
+              enter: css.enterRight,
+              enterActive: css.enterRightActive,
+              exit: css.leaveRight,
+              exitActive: css.leaveRightActive,
+            },
+            timeout: {
+              enter: TRANSITION_TIMEOUT,
+              exit: TRANSITION_TIMEOUT,
+            },
+          }, r(Message, {
+            message: msg,
+            closeHandler: this.handleClose,
+            noticeRef: (c) => {
+              this.messageRefs = this.messageRefs.set(msg.id, c);
+            },
+          }))
+      )).toArray() :
+      null;
+
+    return r(TransitionGroup,
       {
         className: classNames('FlashNotification', css.notifications, css.cssTransitionGroup),
         component: 'div',
         onMouseOver: this.handleMouseOver,
         onMouseOut: this.handleMouseOut,
-        transitionName: {
-          enter: css.enterRight,
-          enterActive: css.enterRightActive,
-          leave: css.leaveRight,
-          leaveActive: css.leaveRightActive,
-        },
-        transitionEnterTimeout: TRANSITION_TIMEOUT,
-        transitionLeaveTimeout: TRANSITION_TIMEOUT,
       },
-      this.state.isMounted && this.props.messages.size > 0 ?
-        this.props.messages.map((msg) => (
-          msg.isRead ?
-            null :
-            r(Message, {
-              key: msg.content,
-              message: msg,
-              closeHandler: this.handleClose,
-              noticeRef: (c) => {
-                this.messageRefs = this.messageRefs.set(msg.id, c);
-              },
-            })
-        )).toArray() :
-        null
-      );
+      notifications,
+    );
   }
 }
 

@@ -90,6 +90,9 @@ class Menu extends Component {
       tabIndex: 0,
       ref: (c) => {
         this.menu = c;
+        if (this.props.innerRef) {
+          this.props.innerRef(c);
+        }
       },
     }, [
       r(LabelComponent,
@@ -129,6 +132,7 @@ Menu.propTypes = {
     })
   ).isRequired,
   className,
+  innerRef: PropTypes.func,
 };
 
 export default Menu;

@@ -30,7 +30,7 @@
   transition: filter 100ms ease-in, background-color 100ms ease-in;
   will-change: filter;
 
-  @nest .responsiveLayout & {
+  .responsiveLayout & {
     @media (--medium-viewport) {
       display: block;
     }
@@ -61,7 +61,7 @@
     filter: brightness(70%);
   }
 
-  @nest .responsiveLayout & {
+  .responsiveLayout & {
     @media (--medium-viewport) {
       display: none;
     }
@@ -74,7 +74,7 @@
   height: var(--AddNewListingButton_tabletHeight);
   line-height: calc(var(--AddNewListingButton_tabletHeight) - 1px);
 
-  @nest .responsiveLayout & {
+  .responsiveLayout & {
     @media (--medium-viewport) {
       display: block;
     }

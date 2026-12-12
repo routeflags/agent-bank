@@ -26,7 +26,7 @@
 | Ruby | 3.4.13 | `rbenv install 3.4.13` |
 | MySQL | 8.x | `brew install mysql` |
 | Redis | 7.x | `brew install redis` |
-| Node.js | 18.16.0 | `nodenv` or `nvm` |
+| Node.js | 22.24.0 | `nodenv` or `nvm` |
 | Yarn | 1.x | `brew install yarn` |
 | ImageMagick | 最新 | `brew install imagemagick` |
 
@@ -82,12 +82,12 @@ redis-cli ping  # => PONG
 brew install nodenv
 nodenv init
 
-# Node.js 18.16.0 をインストール
-nodenv install 18.16.0
-nodenv local 18.16.0
+# Node.js 22.24.0 をインストール
+nodenv install 22.24.0
+nodenv local 22.24.0
 
 # 確認
-node -v  # => v18.16.0
+node -v  # => v22.24.0
 ```
 
 ### Step 5: Bundle Install
@@ -206,7 +206,7 @@ bin/rails runner "puts Redis.new.ping"
 |------|------|------|
 | `bundle install` でエラー | MySQL ヘッダーファイル不足 | `brew install mysql-client` |
 | `mysql2` エラー | libmysqlclient | `brew link mysql-client --force` |
-| Node.js バージョン不一致 | `.node-version` | `nodenv local 18.16.0` |
+| Node.js バージョン不一致 | `.node-version` | `nodenv local 22.24.0` |
 | ポート 3306 が使用中 | 別プロセス | `lsof -i :3306` で確認 |
 | Redis 接続エラー | 未起動 | `brew services start redis` |
 | Webpack ビルドエラー | node_modules 不整合 | `rm -rf node_modules && npm install` |

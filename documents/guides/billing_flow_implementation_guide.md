@@ -2,7 +2,7 @@
 
 > **対象**: 開発者（Implementer）
 > **作成日**: 2026-08-17
-> **前提**: AGENTS.md を読了済み。React 16.1.1（クラスコンポーネント）、Ruby 3.4.13、Rails 8.1.2
+> **前提**: AGENTS.md を読了済み。React 18.3.1（クラスコンポーネント）、Ruby 3.4.13、Rails 8.1.2
 
 ---
 
@@ -505,7 +505,7 @@ Phase C: テスト・検証（1日）
 
 ## 6. 注意事項
 
-- **React 16.1.1**: フックは使えない。必ずクラスコンポーネントで実装
+- **React 18.3.1**: フックは利用可能だが、既存コンポーネントはクラスコンポーネントのまま維持する（`AGENTS.md` の方針）。新規はどちらでもよい
 - **API モジュール名**: `API`（`Api` ではない — `inflect.acronym 'API'`）
 - **Wallet#topup!**: 引数は `amount_cents:` と `source:`（文字列）
 - **Stripe**: 本番 API キーは DB の `payment_settings` に格納

@@ -35,7 +35,7 @@
   transition: height 1s ease-in;
   font-size: 16px;
 
-  @nest .mobileSearchOpen & {
+  .mobileSearchOpen & {
     display: flex;
   }
 
@@ -150,7 +150,7 @@
       transition: color 0.1s ease-in;
     }
 
-    @nest .form:hover & {
+    .form:hover & {
       color: var(--SearchBar_textColorActive);
 
       &::placeholder {
@@ -283,7 +283,7 @@
       }
     }
 
-    @nest .form:hover & {
+    .form:hover & {
       & svg {
         stroke: var(--SearchBar_iconColorActive);
       }
@@ -364,7 +364,7 @@
     filter: brightness(100%);
   }
 
-  @nest .mobileSearchOpen & {
+  .mobileSearchOpen & {
     display: block;
   }
 }

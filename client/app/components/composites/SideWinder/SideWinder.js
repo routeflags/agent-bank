@@ -27,8 +27,6 @@ but tries to contain all the hackiness within itself.
 */
 import { Component } from 'react';
 import PropTypes from 'prop-types';
-import RTG from 'react-transition-group';
-const { TransitionGroup: ReactTransitionGroup } = RTG;
 import r, { div, button } from 'r-dom';
 import classNames from 'classnames';
 import Portal from '../Portal/Portal';
@@ -155,42 +153,37 @@ class SideWinder extends Component {
     return r(Portal, {
       parentElement: this.props.wrapper,
     }, [
-      r(ReactTransitionGroup, [
-        div({
-          className: classNames(css.orientationHook, css.overlay),
-          style: {
-            top: 0,
-          },
+      div({
+        className: classNames(css.orientationHook, css.overlay),
+        style: {
+          top: 0,
+        },
+        onClick: this.props.onClose,
+        onTouchMove: (e) => {
+          e.preventDefault();
+        },
+      }),
+      r(SideWinderTransition, {
+        in: isOpen,
+        enterTimeout: cssVariables['--SideWinder_animationDurationMs'],
+        leaveTimeout: cssVariables['--SideWinder_animationDurationMs'],
+      }, div({
+        className: classNames(css.transition, css.root),
+        style: {
+          ...height,
+          width,
+          right: -1 * width,
+          top: 0,
+        },
+      }, [
+        this.props.children,
+        button({
           onClick: this.props.onClose,
-          onTouchMove: (e) => {
-            e.preventDefault();
-          },
+          className: css.closeButton,
+          dangerouslySetInnerHTML: { __html: closeIcon },
+          id: 'side-winder-close-button',
         }),
-        isOpen ?
-          r(SideWinderTransition, {
-            enterTimeout: cssVariables['--SideWinder_animationDurationMs'],
-            leaveTimeout: cssVariables['--SideWinder_animationDurationMs'],
-          }, [
-            div({
-              className: css.root,
-              style: {
-                ...height,
-                width,
-                right: -1 * width,
-                top: 0,
-              },
-            }, [
-              this.props.children,
-              button({
-                onClick: this.props.onClose,
-                className: css.closeButton,
-                dangerouslySetInnerHTML: { __html: closeIcon },
-                id: 'side-winder-close-button',
-              }),
-            ]),
-          ]) :
-        null,
-      ]),
+      ])),
     ]);
   }
 }

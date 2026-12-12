@@ -1,15 +1,13 @@
 import { storiesOf, action, linkTo, specs } from './.storybook/mockApi';
-import chai, { expect } from 'chai';
-import chaiEnzyme from 'chai-enzyme';
+import { expect } from 'chai';
 import { initialize as initializeI18n } from './app/utils/i18n';
-
-chai.use(chaiEnzyme());
 
 global.storybookFacade = { storiesOf, action, linkTo, specs, expect };
 
 const { JSDOM } = require('jsdom');
 
-// Enzyme fix: load a document into the global scope before requiring React
+// Components that touch the DOM at import time (react-dates, i18n) need these
+// globals before they are required.
 const { window } = new JSDOM('<!doctype html><html><body></body></html>', {
   url: 'http://localhost',
 });
@@ -21,7 +19,14 @@ Object.keys(global.document.defaultView).forEach((property) => {
     global[property] = global.document.defaultView[property];
   }
 });
-global.navigator = global.window.navigator;
+
+// Node 21+ exposes `navigator` as a getter on the global object, so it has to
+// be redefined rather than assigned.
+Object.defineProperty(global, 'navigator', {
+  value: global.window.navigator,
+  configurable: true,
+  writable: true,
+});
 
 const localeInfo = { ident: 'en', name: 'English', language: 'en', region: 'US' };
 initializeI18n('en', 'en', 'development', localeInfo);
