@@ -1,4 +1,6 @@
 # 秘密はリポジトリに入れない。
 inventory/group_vars/all/vault.yml
 .vault_pass
+# playbooks/rotate_sudo.yml が生成する平文（README「5.」参照）。
+.secrets/
 *.retry

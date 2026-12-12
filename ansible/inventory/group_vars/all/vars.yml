@@ -1,7 +1,8 @@
 # 全ホスト共通の変数（秘密情報はここに書かない）。
 
 # sudo のパスワード（このユーザーは docker 実行に sudo が必要）。
-# 値は inventory/group_vars/vault.yml（ansible-vault）にある。
+# 値は inventory/group_vars/all/vault.yml（ansible-vault）にある。
+# この値が ansible_become_password と ~/.sudo_pass の両方の正本になる。
 ansible_become_password: "{{ vault_sudo_password | default('') }}"
 
 # --- 配置 ---
@@ -44,3 +45,16 @@ ufw_extra_ports: []
 app_build: true
 # 反映後にスモークチェックを実行するか。
 smoke_enabled: true
+
+# --- sudo 用秘密ファイルの収束（site.yml / roles/secrets） ---
+# documents/ops/secret_handling.md §3 の手作業を ansible に移したもの。
+# ~/.env を 0600 にし、~/.sudo_pass を vault_sudo_password から作り、
+# ~/.env の ROOT_PASSWORD 行を削除する（他のキーは残す）。
+# ファイルのパス・権限・sudo_pass_overwrite の既定値は
+# roles/secrets/defaults/main.yml。
+sudo_secrets_manage: true
+
+# --- マルウェア対策（Issue #156 / roles/malware） ---
+# ClamAV（週次 systemd timer）と rkhunter（日次 systemd timer）を適用するか。
+# スキャン対象・スケジュール等の調整値は roles/malware/defaults/main.yml。
+malware_enabled: true

@@ -1,0 +1,23 @@
+---
+# sudo パスワードのローテーション（Issue #156 の周辺 / secret_handling §5.1）。
+#
+# 実行（ansible/ 直下）:
+#   ansible-playbook playbooks/rotate_sudo.yml -e rotate_sudo_confirm=true
+#
+# - site.yml からは絶対に呼ばない（パスワード変更は「状態の収束」ではなく
+#   不可逆な操作で、毎回の適用に混ぜてはいけない）。
+# - --check では実行しない（この playbook 自身が拒否する）。
+# - 実行後の vault 更新手順は README「5. sudo パスワードのローテーション」。
+- name: sudo パスワードのローテーション
+  hosts: app
+  gather_facts: false
+  # user モジュール（/etc/shadow の書き換え）に root が必要。
+  # この時点では vault の古いパスワードがまだ有効。
+  become: true
+  tags: [rotate_sudo]
+
+  tasks:
+    - name: ローテーション手順を実行する
+      ansible.builtin.include_role:
+        name: secrets
+        tasks_from: rotate
