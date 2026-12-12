@@ -44,15 +44,29 @@ describe ParamUtils do
   describe ".page_number" do
     it "未指定・0 以下・数値でない値は 1 ページ目" do
       expect(described_class.page_number(nil)).to eq(1)
+      expect(described_class.page_number("")).to eq(1)
       expect(described_class.page_number("0")).to eq(1)
       expect(described_class.page_number("-3")).to eq(1)
+      expect(described_class.page_number(0)).to eq(1)
+      expect(described_class.page_number(-3)).to eq(1)
       expect(described_class.page_number("abc")).to eq(1)
+      expect(described_class.page_number("12abc")).to eq(1)
       expect(described_class.page_number({"0" => "1"})).to eq(1)
+      expect(described_class.page_number(["10"])).to eq(1)
     end
 
     it "正の数値はそのまま使う" do
       expect(described_class.page_number("3")).to eq(3)
       expect(described_class.page_number(3)).to eq(3)
+      expect(described_class.page_number(described_class::MAX_PAGE.to_s)).to eq(described_class::MAX_PAGE)
+    end
+
+    # Issue #187: 上限が無いと、1 ページの件数を小さくして OFFSET を深く
+    # 掘るリクエストを受け続ける。上限超過は 404 にせず上限へ丸める。
+    it "上限を超えたら上限に丸める" do
+      expect(described_class.page_number("100000")).to eq(described_class::MAX_PAGE)
+      expect(described_class.page_number((described_class::MAX_PAGE + 1).to_s)).to eq(described_class::MAX_PAGE)
+      expect(described_class.page_number(described_class::MAX_PAGE + 1000)).to eq(described_class::MAX_PAGE)
     end
   end
 end

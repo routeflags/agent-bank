@@ -16,7 +16,7 @@ module Admin
     def transactions
       @transactions ||= transactions_scope
         # 利用者指定の per_page は上限付きで受ける（Issue #167）
-        .paginate(page: params[:page],
+        .paginate(page: ParamUtils.page_number(params[:page]),
                   per_page: ParamUtils.per_page(params[:per_page], default: per_page))
     end
 
@@ -42,17 +42,23 @@ module Admin
       if params[:status].present? && params[:status].is_a?(String) || params[:status]&.reject(&:empty?).present?
         scope = scope.where(current_state: params[:status])
       end
-      if params[:sort].nil? || params[:sort] == "last_activity"
+      # 未知の `?sort=` は既定の並び順（last_activity）に落とす（Issue #187）。
+      # `sort_column` が whitelist 外の値を nil で返すので、nil を「既定」の
+      # 合図として扱う。
+      column = sort_column
+      if column.nil?
         scope = scope.with_payment_conversation_latest(sort_direction)
         scope = scope.for_csv_export if format == :csv
       else
         scope = scope.with_payment_conversation
           .includes(:listing)
-          .order("#{sort_column} #{sort_direction}")
+          .order("#{column} #{sort_direction}")
       end
       scope
     end
 
+    # 並び順の whitelist。既定（last_activity = 最終メッセージ順）はカラムではなく
+    # `with_payment_conversation_latest` で並べるため、ここでは nil を返す。
     def sort_column
       column = case params[:sort]
                when "listing"

@@ -19,8 +19,8 @@ class TestimonialsController < ApplicationController
     target_user = Person.find_by!(username: username, community_id: @current_community.id)
 
     if request.xhr?
-      # 利用者指定の per_page は上限付きで受ける（Issue #161）
-      @testimonials = target_user.received_testimonials.by_community(@current_community).paginate(:per_page => ParamUtils.per_page(params[:per_page], default: PER_PAGE), :page => params[:page])
+      # 利用者指定の per_page / page は上限付きで受ける（Issue #161 / #187）
+      @testimonials = target_user.received_testimonials.by_community(@current_community).paginate(:per_page => ParamUtils.per_page(params[:per_page], default: PER_PAGE), :page => ParamUtils.page_number(params[:page]))
       # 表示件数は paginate が実際に使った件数（上限適用後）に合わせる
       render :partial => "people/testimonials", :locals => {:received_testimonials => @testimonials, :limit => @testimonials.per_page}
     else

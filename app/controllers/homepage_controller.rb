@@ -86,7 +86,8 @@ class HomepageController < ApplicationController
     keyword_in_use = enabled_search_modes[:keyword]
     location_in_use = enabled_search_modes[:location]
 
-    current_page = Maybe(params)[:page].to_i.map { |n| n > 0 ? n : 1 }.or_else(1)
+    # ページ番号も 1〜`ParamUtils::MAX_PAGE` に丸める（Issue #187）。
+    current_page = ParamUtils.page_number(params[:page])
     relevant_search_fields = parse_relevant_search_fields(params, relevant_filters)
 
     search_result = find_listings(params: params,

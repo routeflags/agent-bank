@@ -14,7 +14,10 @@ module ListingIndexService::DataTypes
 
   SearchParams = EntityUtils.define_builder(
     [:page, :to_integer, default: 1, gte: 1],
-    [:per_page, :to_integer, :mandatory, gte: 1],
+    # 利用者指定の `per_page` は呼び出し側で `ParamUtils::MAX_PER_PAGE` に丸めて
+    # あるが、丸め漏れや異常値に対する検索レイヤーの最終防壁として上限も持つ
+    # （Issue #187）。
+    [:per_page, :to_integer, :mandatory, gte: 1, lte: ParamUtils::MAX_SEARCH_PER_PAGE],
     [:keywords, :string, :optional],
     [:latitude, :to_float, :optional],
     [:longitude, :to_float, :optional],

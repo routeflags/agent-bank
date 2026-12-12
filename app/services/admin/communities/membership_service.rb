@@ -12,7 +12,7 @@ class Admin::Communities::MembershipService
 
   def memberships
     @memberships ||= filtered_scope.not_deleted_user
-                                   .paginate(page: params[:page], per_page: PER_PAGE)
+                                   .paginate(page: ParamUtils.page_number(params[:page]), per_page: PER_PAGE)
                                    .order("#{sort_column} #{sort_direction}")
   end
 

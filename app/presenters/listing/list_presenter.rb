@@ -13,7 +13,7 @@ class Listing::ListPresenter
 
   def listings
     @listings ||= resource_scope.order("#{sort_column} #{sort_direction}")
-                                .paginate(page: params[:page], per_page: per_page)
+                                .paginate(page: ParamUtils.page_number(params[:page]), per_page: per_page)
   end
 
   def reset_search_path
@@ -127,11 +127,13 @@ class Listing::ListPresenter
     scope.count
   end
 
+  # 並び順は 'started' / 'updated'（省略時）だけを whitelist で受ける。それ以外の
+  # `?sort=` は既定（'updated'）に落とす（Issue #187）。
   def sort_column
     case params[:sort]
     when 'started'
       'listings.created_at'
-    when 'updated', nil
+    else
       'listings.updated_at'
     end
   end

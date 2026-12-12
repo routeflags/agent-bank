@@ -8,6 +8,22 @@ module ParamUtils
   # を変えずに上限だけを抑えられる。
   MAX_PER_PAGE = 200
 
+  # 一覧系 `page` の上限（Issue #187）。
+  #
+  # 利用者が `?page=` で指定できるページ番号は 1〜この値まで。`per_page` の
+  # 上限だけでは、1 ページの件数を小さくして OFFSET を深く掘るリクエストを
+  # 止められない。UI のページ送りで現実に到達する範囲（1 ページ 30〜100 件 ×
+  # 1000 ページ = 数万件）より十分大きく、かつ OFFSET の深掘りを抑えられる値。
+  MAX_PAGE = 1000
+
+  # 検索レイヤー（`ListingIndexService`）に渡してよい 1 ページあたりの最大件数。
+  #
+  # 利用者指定は `MAX_PER_PAGE` で丸めるのでここまでは届かない。この値は
+  # 内部呼び出し（プロフィールの「出品を全部表示」= `ListingsPersonPresenter`
+  # が全件に近い件数を一度に取る）を許しつつ、呼び出し側の丸め漏れや異常値を
+  # 検索レイヤーで止めるための最終防壁。
+  MAX_SEARCH_PER_PAGE = 10_000
+
   module_function
 
   def throw_if_any_empty(params)
@@ -43,17 +59,16 @@ module ParamUtils
     number.clamp(1, max)
   end
 
-  # 利用者指定のページ番号を 1 以上に丸める。
+  # 利用者指定のページ番号を 1〜`MAX_PAGE` に丸める。
   #
-  # 未指定・数値でない値は 1 ページ目。上限は設けない（ページを大きくしても
-  # 1 ページあたりの件数は `per_page` の上限で抑えられる）。
+  # 未指定・数値でない値は 1 ページ目、0 以下は 1、上限を超える値は上限。
+  # 上限超過を 404 にしないのは、ページ送りの行き過ぎで画面全体をエラーに
+  # しないため（該当ページは空になる）。
   #
   # @param value [String, Integer, nil] リクエストパラメータの値
-  # @return [Integer] 1 以上のページ番号
+  # @return [Integer] 1〜MAX_PAGE のページ番号
   def page_number(value)
-    number = Integer(value.to_s, exception: false)
-    return 1 if number.nil?
-
-    [number, 1].max
+    number = Integer(value.to_s, exception: false) || 1
+    number.clamp(1, MAX_PAGE)
   end
 end
