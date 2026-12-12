@@ -46,10 +46,25 @@ class AiModel < ApplicationRecord
   # @param output_tokens [Integer]
   # @return [BigDecimal, nil] estimated cost, or nil if pricing not set
   def estimate_cost(input_tokens, output_tokens)
-    return nil if cost_per_1k_input.nil? || cost_per_1k_output.nil?
+    cents = cost_cents(input_tokens, output_tokens)
+    cents && cents / 100
+  end
 
-    input_cost = (input_tokens / 1000.0) * cost_per_1k_input
-    output_cost = (output_tokens / 1000.0) * cost_per_1k_output
-    input_cost + output_cost
+  # トークン数ぶんの原価を USD セントで返す（小数 2 桁・四捨五入）。
+  #
+  # `UsageRecord` の保存時（1 実行ごと）と、突合・原価分析（#122 / #188）の
+  # 再計算（集計後のトークン数）が同じ式を使うための単一の入り口。
+  # 保存側は 1 実行ずつ、分析側は集計後に対して呼ぶ（丸めの位置が違うだけで
+  # 式は同じ）。
+  #
+  # @param input_tokens [Integer]
+  # @param output_tokens [Integer]
+  # @return [BigDecimal, nil] USD セント。単価未設定なら nil（無料ではない）
+  def cost_cents(input_tokens, output_tokens)
+    return nil unless cost_per_1k_input && cost_per_1k_output
+
+    input_cost = BigDecimal(input_tokens.to_s) / 1000 * BigDecimal(cost_per_1k_input.to_s)
+    output_cost = BigDecimal(output_tokens.to_s) / 1000 * BigDecimal(cost_per_1k_output.to_s)
+    ((input_cost + output_cost) * 100).round(2)
   end
 end
