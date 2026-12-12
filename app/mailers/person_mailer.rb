@@ -339,6 +339,32 @@ class PersonMailer < ActionMailer::Base # rubocop:disable Metrics/ClassLength
     end
   end
 
+  # いつもと違う場所・端末からのログインの通知（Issue #152）。
+  #
+  # `SignInAlert` だけが呼ぶ。IP と端末はメール本文に載せるが、認証情報
+  # （セッション・トークン）は載せない。
+  def new_sign_in_notification(person, community, ip:, user_agent:, signed_in_at:)
+    @person = person
+    @sign_in_ip = ip
+    @sign_in_user_agent = user_agent
+    @signed_in_at = signed_in_at
+    @no_settings = true
+    # 受信者を渡さない: 解除用トークンをメールに載せないため（reset_password と同じ）。
+    set_up_layout_variables(nil, community)
+
+    with_locale(person.locale, community.locales.map(&:to_sym), community.id) do
+      mail(:to => person.confirmed_notification_emails_to,
+           :from => community_specific_sender(community),
+           :subject => t("emails.new_sign_in_notification.subject",
+                         community: community.full_name(person.locale))) do |format|
+        format.html do
+          render(v2_template(community.id, "new_sign_in_notification"),
+                 layout: v2_layout(community.id))
+        end
+      end
+    end
+  end
+
   def new_ident_notification(community, admin, old, new)
     @community = community
     @url_params = build_url_params(community, admin, nil)

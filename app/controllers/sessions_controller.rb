@@ -176,6 +176,15 @@ class SessionsController < ApplicationController
   def complete_login
     setup_intercom_user
 
+    # 記録と通知は sign_in の後（Devise の trackable が IP を更新した後）に
+    # 行う。二段階認証を使う人も、コードを検証してここに来たときに 1 回だけ
+    # 記録される。
+    SignInAlert.record_and_notify(
+      person: @current_user,
+      request: request,
+      community: @current_community
+    )
+
     session[:form_login] = nil
 
     unless @current_user.is_admin? || terms_accepted?(@current_user, @current_community)

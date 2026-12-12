@@ -17,6 +17,18 @@ class Admin2::AdminBaseController < ApplicationController
 
   before_action :ensure_is_admin
 
+  # 管理者の二段階認証（TOTP）を必須化する（Issue #190）。
+  #
+  # `ensure_is_admin` の後に置いているのは、管理者権限を持たない人には
+  # 問い合わせないため（"ensure_is_admin" が redirect するとチェーンは止まる）。
+  # 強制は管理画面の入口で行う: TOTP を設定していない管理者は、
+  # `/settings/two_factor/setup` へ送られ、設定を終えるまで管理画面を使えない。
+  #
+  # `active_for_authentication?` でログイン自体を拒まない理由、および他の画面
+  # までブロックしない理由は documents/guides/security_hardening.md の「10.」を
+  # 参照。
+  before_action :enforce_admin_two_factor
+
   #Allow admin to access admin panel before email confirmation
   skip_before_action :cannot_access_without_confirmation
 
@@ -65,6 +77,17 @@ class Admin2::AdminBaseController < ApplicationController
 
   def setup_seo_service
     @seo_service = SeoService.new(@current_community, params)
+  end
+
+  # 二段階認証（TOTP）未設定の管理者を設定画面へ送る（Issue #190）。
+  #
+  # 教科書に有効でない人（またはすでに設定済み）は何もしない。
+  # `ADMIN_TWO_FACTOR_ENFORCEMENT=off` で無効化できる（AdminTwoFactorPolicy）。
+  def enforce_admin_two_factor
+    return unless AdminTwoFactorPolicy.required?(@current_user, @current_community)
+
+    flash[:notice] = t("two_factor_settings.messages.admin_enrollment_required")
+    redirect_to person_two_factor_setup_path(@current_user)
   end
 
   def find_or_initialize_customizations_for_locale(locale)

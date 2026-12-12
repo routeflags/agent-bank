@@ -88,6 +88,8 @@
               .account-settings-email-row-confirmed
                 &nbsp;
 
+        -# メールアドレスの変更には現在のパスワードを求める（Issue #152）
+        = form.password_field :current_password, :class => :text_field_account, :maxlength => "255", :placeholder => t(".current_password"), :autocomplete => "current-password", aria: { label: t(".current_password") }
         = form.button t(".save"), :class => "send_button_account", :id => "email_submit"
     #account_email_form.email-form
 
@@ -101,6 +103,7 @@
       = link_to t(".change"), "#", :id => "account_password_link", :class => "change-link"
     #account_password_form.password-form
       = form_for target_user, :html => {:id => 'password_form'} do |form|
+        = form.password_field :current_password, :class => :text_field_account, :maxlength => "255", :placeholder => t(".current_password"), :autocomplete => "current-password", aria: { label: t(".current_password") }
         = form.password_field :password, :class => :text_field_account, :maxlength => "255", :placeholder => t(".new_password")
         = form.password_field :password2, :class => :text_field_account, :maxlength => "255", :placeholder => t(".confirm_new_password")
         = form.button t(".save"), :class => "send_button_account", :id => "password_submit"
@@ -113,6 +116,8 @@
         = t(".two_factor.title")
       - if target_user.two_factor_enabled?
         %p= t(".two_factor.enabled_description")
+        %p= t(".two_factor.unused_recovery_codes", count: target_user.unused_recovery_code_count)
+        %p= link_to t(".two_factor.regenerate_recovery_codes"), person_two_factor_recovery_codes_path(target_user)
         = form_tag disable_person_two_factor_settings_path(target_user) do
           = password_field_tag "current_password", nil, :class => :text_field_account, :maxlength => "255", :placeholder => t(".two_factor.current_password"), :autocomplete => "current-password"
           = button_tag t(".two_factor.disable"), :class => "send_button_account", :id => "disable_two_factor_button"

@@ -205,6 +205,11 @@ class PeopleController < Devise::RegistrationsController
       person_params = person_update_params(params, target_user)
       set_account_password_confirmation(target_user, person_params)
 
+      unless reauthenticated_for_attribute_change?(target_user, person_params)
+        flash[:error] = t("layouts.notifications.current_password_required")
+        redirect_back(fallback_location: homepage_url) and return
+      end
+
       Maybe(person_params)[:location].each { |loc|
         person_params[:location] = loc.merge(location_type: :person)
       }
@@ -215,7 +220,7 @@ class PeopleController < Devise::RegistrationsController
         target_user.emails.build(address: new_email_address, community_id: @current_community.id)
       }
 
-      if target_user.custom_update(person_params.except(:email_attributes))
+      if target_user.custom_update(person_params.except(:email_attributes, :current_password))
         if params[:person][:password]
           #if password changed Devise needs a new sign in.
           bypass_sign_in(target_user)
@@ -412,6 +417,9 @@ class PeopleController < Devise::RegistrationsController
     [
       :password,
       :password2,
+      # 属性（メールアドレス・パスワード）変更時の再認証用（Issue #152）。
+      # 本人のフォームだけが送る。モデルの属性ではないので、保存の直前に外す。
+      :current_password,
       :min_days_between_community_updates,
       :username,
       send_notifications: [],
@@ -441,6 +449,33 @@ class PeopleController < Devise::RegistrationsController
       permit_values += person_update_permit
     end
     params.require(:person).permit(permit_values)
+  end
+
+  # メールアドレス・パスワードの変更に現在のパスワードを求める（Issue #152）。
+  #
+  # セッションを奪った攻撃者が、パスワードを知らないままメールアドレスを差し替える
+  # と、パスワード再設定でアカウントを乗っ取れる。本人が自分の属性を変えるときだけ
+  # 確認し、管理者が他人のアカウントを直す場合は対象外にする（管理者は本人の
+  # パスワードを知らない。その操作は `update` の冒頭で ADMIN ACTION として記録
+  # している）。
+  def reauthenticated_for_attribute_change?(target_user, person_params)
+    return true unless @current_user == target_user
+    return true unless current_password_required?(person_params)
+
+    target_user.valid_password?(person_params[:current_password].to_s)
+  end
+
+  # 送信内容に、現在のパスワードの確認が必要な変更が含まれるか。
+  #
+  # メールアドレスのフォームは `person[email_attributes][address]` の形で 1 件を
+  # 送る（`update` の `Maybe(person_params)[:email_attributes][:address]` と同じ
+  # 前提。`person_update_permit` もこの形だけを許可している）。新規追加の入力欄
+  # が無効のままだと address は空なので、その場合は変更とみなさない。
+  def current_password_required?(person_params)
+    return true if person_params[:password].present?
+
+    email_attributes = person_params[:email_attributes]
+    email_attributes.present? && email_attributes[:address].present?
   end
 
   def set_account_password_confirmation(target_user, person_params)

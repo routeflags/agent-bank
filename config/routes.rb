@@ -169,6 +169,14 @@ Rails.application.routes.draw do
     get  '/:person_id/settings/two_factor'         => 'two_factor_settings#show',    :as => :person_two_factor_settings
     post '/:person_id/settings/two_factor'         => 'two_factor_settings#create',  :as => :create_person_two_factor_settings
     post '/:person_id/settings/two_factor/confirm' => 'two_factor_settings#confirm', :as => :confirm_person_two_factor_settings
+    # 管理者の二段階認証必須化（Issue #190）: 未設定の管理者は管理画面からここへ
+    # 送られ、設定を開始する（開始済みなら同じ QR を出し直すだけ）。
+    get  '/:person_id/settings/two_factor/setup'   => 'two_factor_settings#setup',   :as => :person_two_factor_setup
+    # リカバリーコードの再発行（Issue #190）
+    get  '/:person_id/settings/two_factor/recovery_codes' => 'two_factor_settings#recovery_codes',
+         :as => :person_two_factor_recovery_codes
+    post '/:person_id/settings/two_factor/recovery_codes' => 'two_factor_settings#regenerate_recovery_codes',
+         :as => :regenerate_person_two_factor_recovery_codes
     # POST instead of DELETE: the disable form has to work without a JS method
     # override.
     post '/:person_id/settings/two_factor/disable' => 'two_factor_settings#destroy', :as => :disable_person_two_factor_settings

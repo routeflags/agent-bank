@@ -1,0 +1,22 @@
+- content_for :title_header do
+  %h1= t("layouts.no_tribe.settings")
+
+= render :partial => "layouts/left_hand_navigation", :locals => { :links => settings_links_for(person, @current_community) }
+
+#person_settings_form.left-navi-section.settings-section.account-settings
+  .account-settings-row
+    .ss-lock.account-settings-icon
+    .account-settings-text
+      %b= t(".title")
+      %p= t(".unused_codes", count: unused_count)
+      %p= t(".instructions")
+
+  = form_tag regenerate_person_two_factor_recovery_codes_path(person) do
+    %label{:for => "otp_attempt"}
+      = t(".code_label") + ":"
+    = text_field_tag "otp_attempt", nil, :class => :text_field, :id => "otp_attempt",
+      :autofocus => true, :autocomplete => "one-time-code", :inputmode => "numeric"
+    = button_tag t(".regenerate"), :class => "send_button_account", :id => :regenerate_recovery_codes_button
+
+  %p= t(".warning")
+  %p= link_to t(".back"), account_person_settings_path(person)

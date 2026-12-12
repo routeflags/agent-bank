@@ -328,7 +328,8 @@ describe PeopleController, type: :controller do
     it "does not change the password when the confirmation does not match" do
       post :update, params: {
         id: person.username,
-        person: { password: "newpassword", password2: "differentpassword" }
+        person: { current_password: "testi",
+                  password: "newpassword", password2: "differentpassword" }
       }
 
       expect(person.reload.valid_password?("testi")).to eq true
@@ -339,7 +340,7 @@ describe PeopleController, type: :controller do
     it "does not change the password when the confirmation is missing" do
       post :update, params: {
         id: person.username,
-        person: { password: "newpassword" }
+        person: { current_password: "testi", password: "newpassword" }
       }
 
       expect(person.reload.valid_password?("testi")).to eq true
@@ -350,7 +351,8 @@ describe PeopleController, type: :controller do
     it "changes the password when the confirmation matches" do
       post :update, params: {
         id: person.username,
-        person: { password: "newpassword", password2: "newpassword" }
+        person: { current_password: "testi",
+                  password: "newpassword", password2: "newpassword" }
       }
 
       expect(person.reload.valid_password?("newpassword")).to eq true
@@ -617,7 +619,8 @@ describe PeopleController, type: :controller do
       value_id = person.custom_field_value_for(field1).id
       patch :update, params: {
         id: 'louisemorris',
-        person: { password: "12345678", password2: "12345678",
+        person: { current_password: "testi",
+                  password: "12345678", password2: "12345678",
                   given_name: "Norma", family_name: "Scott", display_name: 'Scott Ltd',
                   custom_field_values_attributes: [
                     {id: value_id, type: "#{field1.class}Value", custom_field_id: field1.id, numeric_value: '22' },
