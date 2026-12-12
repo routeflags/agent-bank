@@ -6,11 +6,13 @@
 | 項目 | 実装 | 設定キー |
 |---|---|---|
 | 管理画面（`/ja/admin`）の IP 制限 | `Admin2::AdminBaseController` の `prepend_before_action` | `ADMIN_ALLOWED_IPS` |
+| 管理画面の Basic 認証（IP 制限の代替） | 同上（`require_admin_basic_auth`） | `ADMIN_BASIC_AUTH_USER` / `ADMIN_BASIC_AUTH_PASSWORD` |
+| ログインのロックアウト | `Person` の Devise `:lockable` + `config/initializers/devise.rb` | （コード側で固定: 10 回失敗 / 30 分） |
 | 管理画面向けレート制限 | `config/initializers/rack_attack.rb` の `admin/ip` | （コード側で固定: 60req/5min per IP） |
 | TLS 強制とセッション Cookie の `secure` | `config/environments/production.rb` + `config/initializers/session_store.rb` | `FORCE_SSL`（または `APP_DOMAIN` に `https://`） |
 
 > 管理者パスワードのローテーション（オーナー承認が必要な操作）は本ドキュメントの
-> 「4. 管理者パスワードのローテーション」に手順のみを記載している。パスワードの値は
+> 「6. 管理者パスワードのローテーション」に手順のみを記載している。パスワードの値は
 > リポジトリ・Issue・チャットのどこにも書かない。
 
 ---
@@ -75,11 +77,146 @@ docker compose -f compose.production.yaml logs --tail=50 web | grep AdminAccessC
 - このリポジトリの Caddy は外部からの到達を前提にした設定（`Caddyfile`）だが、
   IP 制限は Rails 側で行うため **Caddyfile の変更は不要**。
 - 管理画面の**ログイン自体**は従来どおり「管理者（admin）でログイン」が必須。
-  IP 制限はその手前の追加防御であり、Basic 認証は導入していない（オーナー判断）。
+  IP 制限はその手前の追加防御であり、IP を固定できない場合は次の「2.」の
+  Basic 認証を使う。
 
 ---
 
-## 2. レート制限（rack-attack）の実効確認
+## 2. 管理画面（`/ja/admin`）の Basic 認証
+
+固定 IP を用意できない（回線が変わる、出張が多い等）場合の代替。IP 制限と
+**併用できる**（IP 判定が先に走り、許可 IP からのアクセスにだけ Basic 認証を問う）。
+
+### 仕組み
+
+- `ADMIN_BASIC_AUTH_USER` と `ADMIN_BASIC_AUTH_PASSWORD` の **両方**が設定されて
+  いるときだけ有効。片方だけ・空文字は「未設定」と同じで、認証は要求しない
+  （空のパスワードで管理画面を開けてしまう事故を避けるため）。
+- 認証が無い / 間違っている場合は **401 + `WWW-Authenticate`**（ブラウザが
+  認証ダイアログを出す）。ログイン画面へはリダイレクトしない。
+- 比較は定数時間（`ActiveSupport::SecurityUtils.secure_compare`）。ログには
+  パスワードを出さず、失敗した `path` だけを記録する。
+- 対象は `/ja/admin` 配下のみ。一般画面と `/ja/login`（ログイン画面）は対象外
+  → ログイン試行の防御は「3. ログインのロックアウト」と rack-attack が担う。
+
+### 有効化手順
+
+1. VPS の `/opt/agent-bank/.env` に資格情報を書く。**推測されにくい値を生成**し、
+   値は Issue・チャット・リポジトリに書かない。
+
+   ```bash
+   # パスワードは openssl で生成し、ファイルへ直接追記する。
+   # シェル変数・標準出力・履歴に値を残さない（documents/ops/secret_handling.md）。
+   sudo bash -c '{
+     printf "ADMIN_BASIC_AUTH_USER=%s\n" "lamprey-admin"
+     printf "ADMIN_BASIC_AUTH_PASSWORD=%s\n" "$(openssl rand -base64 48 | tr -dc "A-Za-z0-9" | cut -c1-32)"
+   } >> /opt/agent-bank/.env'
+   ```
+
+   値を確かめる必要がある場合は、サーバー上でだけ（画面共有・ログ貼り付けはしない）。
+
+   ```bash
+   ssh ubuntu@<サーバー> 'grep -c "^ADMIN_BASIC_AUTH_" /opt/agent-bank/.env'  # 2 と出れば OK
+   ```
+
+2. web サービスを再起動して `.env` を読み直させる。
+
+   ```bash
+   cd /opt/agent-bank
+   docker compose -f compose.production.yaml up -d web
+   ```
+
+### 確認方法
+
+```bash
+# 認証なし: 401 + WWW-Authenticate
+curl -s -D - -o /dev/null http://<サーバー>/ja/admin | grep -E "HTTP/|WWW-Authenticate"
+
+# 正しい資格情報: 302（未ログインならログイン画面へ）
+curl -s -o /dev/null -w "%{http_code}\n" -u "<ユーザー名>:<パスワード>" http://<サーバー>/ja/admin
+
+# 間違った資格情報: 401
+curl -s -o /dev/null -w "%{http_code}\n" -u "<ユーザー名>:wrong" http://<サーバー>/ja/admin
+```
+
+期待結果: 未認証 `401`（`WWW-Authenticate: Basic realm="Lamprey Admin"`）、
+正しい資格情報で `302`（ログイン画面へ）、誤った資格情報で `401`。
+一般画面（`/ja`）とログイン画面（`/ja/login`）は 401 にならない。
+
+### 注意点
+
+- ブラウザは一度認証すると、閉じるまで資格情報を送り続ける。資格情報を変えたら
+  `.env` を更新して web を再作成し、ブラウザを再起動して確認する。
+- `ADMIN_BASIC_AUTH_USER` / `ADMIN_BASIC_AUTH_PASSWORD` は `.env` で管理する。
+  **`ansible/` の変数（`admin_allowed_ips` など）には未対応**なので、VPS の
+  `.env` に直接書く（現時点の運用）。
+- Basic 認証は **HTTP の Authorization ヘッダ**を使うため、TLS（#121）を有効に
+  するまでは、資格情報が平文で流れる区間が残る。導入は #121 と同時期を推奨。
+
+---
+
+## 3. ログインのロックアウト
+
+### 仕組み
+
+- Devise の `:lockable` を有効にした。`people` テーブルの `failed_attempts` /
+  `locked_at` / `unlock_token` を使う。
+- **同じ `Person` モデルを使うため、管理画面のログインだけでなく通常の
+  ログインも対象（全ユーザー）**。管理画面専用のロックではない。
+- 連続失敗 **10 回**でロック。ロック中はパスワードが正しくてもログインできない。
+- 解除は **30 分の経過で自動**（`unlock_strategy = :time`）。ロック中に試行しても
+  期限は延びない（`locked_at` は書き換わらない）。
+- ロック解除メールは送らない（攻撃者がロックを誘発してメールを送らせるのを避ける）。
+  パスワード再設定でもロックは解除されない。
+- 画面には従来と同じ「ログインに失敗しました」を返し、ロック状態は表示しない
+  （アカウントの存在を漏らさないため）。
+
+### 確認方法（本番）
+
+> このマイグレーションは `web` の起動時に自動で適用される
+> （`compose.production.yaml` の `RUN_DB_MIGRATE=true` → `script/startup.sh`）。
+> `docker compose -f compose.production.yaml up -d web` の後で確認すればよい。
+
+```bash
+# ロックされている人を確認（サーバー上でのみ実行）
+docker compose -f compose.production.yaml exec -T web bundle exec rails runner \
+  'Person.where.not(locked_at: nil).pluck(:username, :failed_attempts, :locked_at).each { |u, f, t| puts [u, f, t].join(",") }'
+```
+
+### 即時解除（30 分を待たずに解除する）
+
+```bash
+docker compose -f compose.production.yaml exec -T web bundle exec rails runner \
+  'p = Person.find_by(username: ENV.fetch("UNLOCK_USERNAME")); p&.unlock_access!; puts(p&.access_locked? ? "still locked" : "unlocked")'
+```
+
+> 管理者自身をロックアウトした場合も、上の `unlock_access!` で解除してから
+> ログインし直す。ロックは IP 単位ではなくアカウント単位なので、攻撃者が
+> 意図的にロックさせる（＝ 30 分のログイン不能）ことは防げない。Basic 認証と
+> rack-attack のログイン試行制限で試行回数そのものを減らす。
+
+### 二要素認証（TOTP）の現状
+
+二要素認証（TOTP）は **実装済み**で、今回の作業で追加したものはない。
+
+| 項目 | 場所 |
+|---|---|
+| gem | `rotp ~> 6.3`（Gemfile） |
+| ロジック | `app/models/person/concerns/two_factor_authentication.rb` |
+| ログイン導線（パスワード → コード） | `app/controllers/concerns/two_factor_login.rb`、`SessionsController` |
+| 設定画面（QR 登録・リカバリコード・無効化） | `/:person_id/settings/two_factor`（`two_factor_settings_controller`） |
+
+任意のユーザーが自分の設定画面から有効化でき、有効にした人はログイン時に
+TOTP またはリカバリコードを要求される（未検証のままではセッションを確立しない）。
+
+未実施は **「管理者に TOTP を必須化する」方針決定と、その強制**。実装する場合は
+`Person#active_for_authentication?` で `is_admin?` かつ未設定なら拒否し、設定画面へ
+誘導する形になる（影響範囲: 管理画面ログイン、API トークン発行、リカバリコードの
+再発行手順）。
+
+---
+
+## 4. レート制限（rack-attack）の実効確認
 
 ### 現在の設定（`config/initializers/rack_attack.rb`）
 
@@ -136,7 +273,7 @@ done | sort | uniq -c
 
 ---
 
-## 3. TLS 化（#121）と `FORCE_SSL`
+## 5. TLS 化（#121）と `FORCE_SSL`
 
 ### 現在の状態
 
@@ -178,7 +315,7 @@ FORCE_SSL=1
 
 ---
 
-## 4. 管理者パスワードのローテーション（オーナー承認が必要）
+## 6. 管理者パスワードのローテーション（オーナー承認が必要）
 
 実行は **オーナーが承認した上で VPS 上で** 行う。パスワードの値は表示・記録しない。
 
@@ -239,11 +376,15 @@ ssh ubuntu@<サーバー> 'grep "^ADMIN_PASSWORD=" /opt/agent-bank/.env'
 
 ---
 
-## 5. 関連ドキュメント
+## 7. 関連ドキュメント
 
 - Issue #120: 公開前のセキュリティ強化（本ガイドの元 Issue）
 - Issue #121: ドメイン確定・TLS 化（`FORCE_SSL` と Caddyfile の切替）
 - `documents/plans/20261028-vps-phase4.md`: Caddy を含む VPS 構成と起動手順
 - `Caddyfile`: リバースプロキシ設定（HTTP 固定の理由と切替方法）
 - `documents/ops/secret_handling.md`: 秘密の置き場所、`bash -x` 禁止規則、漏洩時のローテーション
-- `documents/plans/dev/20261103_issue120_security_hardening.md`: 本実装の計画（BDD）
+- `documents/plans/dev/20261103_issue120_security_hardening.md`: 本実装の計画（BDD）と追補
+- 検証 spec: `spec/requests/admin_access_control_spec.rb`（IP 制限）、
+  `spec/requests/admin_basic_auth_spec.rb`（Basic 認証）、
+  `spec/models/person_lockable_spec.rb` / `spec/requests/login_lockout_spec.rb`（ロックアウト）、
+  `spec/requests/admin_rate_limit_spec.rb`（レート制限）

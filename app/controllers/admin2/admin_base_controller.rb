@@ -5,12 +5,15 @@ class Admin2::AdminBaseController < ApplicationController
 
   # 管理画面（/admin 配下）の保護（Issue #120）。
   #
-  # `ADMIN_ALLOWED_IPS` が設定されているときだけ、送信元 IP の許可リストを強制する。
-  # 未設定なら何もしない（開発・テストの挙動は従来どおり）。
+  # 1. `ADMIN_ALLOWED_IPS` が設定されているときだけ、送信元 IP の許可リストを強制する。
+  # 2. `ADMIN_BASIC_AUTH_USER` / `ADMIN_BASIC_AUTH_PASSWORD` が両方設定されている
+  #    ときだけ、Basic 認証を要求する（固定 IP を用意できない環境向けの代替）。
+  # どちらも未設定なら何もしない（開発・テストの挙動は従来どおり）。
   #
   # prepend にしているのは、未ログイン時のリダイレクト（ensure_is_admin）より
-  # 先に 403 を返すため。
-  prepend_before_action :restrict_admin_by_ip
+  # 先に 403 / 401 を返すため。IP 制限を先に評価し、許可 IP からのアクセスに
+  # 対してだけ Basic 認証を問う。
+  prepend_before_action :restrict_admin_by_ip, :require_admin_basic_auth
 
   before_action :ensure_is_admin
 
@@ -35,6 +38,29 @@ class Admin2::AdminBaseController < ApplicationController
       "remote_ip=#{request.remote_ip.inspect} path=#{request.path}"
     )
     head :forbidden
+  end
+
+  # ENV の Basic 認証（ADMIN_BASIC_AUTH_USER / ADMIN_BASIC_AUTH_PASSWORD）を要求する。
+  # 未設定なら何もしない。失敗時は 401 + `WWW-Authenticate` を返す。
+  #
+  # 認証の実装は ApplicationController#check_http_auth と同じ
+  # `authenticate_with_http_basic` / `request_http_basic_authentication` を使う。
+  def require_admin_basic_auth
+    return unless AdminAccessControl.basic_auth_enabled?
+
+    authorized = authenticate_with_http_basic do |user, password|
+      AdminAccessControl.basic_auth_valid?(user, password)
+    end
+    return if authorized
+
+    # ブラウザは最初のリクエストに資格情報を付けないため、ヘッダが有った場合だけ
+    # 記録する（打ち間違いと、未認証の初回アクセスを区別する）。
+    if request.authorization.present?
+      Rails.logger.warn(
+        "[AdminAccessControl] /admin の Basic 認証に失敗しました: path=#{request.path}"
+      )
+    end
+    request_http_basic_authentication(AdminAccessControl::BASIC_AUTH_REALM)
   end
 
   def setup_seo_service

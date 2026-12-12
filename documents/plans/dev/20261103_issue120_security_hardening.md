@@ -112,3 +112,54 @@
 **作ったデータの後始末**: テストデータは FactoryBot + DatabaseCleaner（トランザクション）で
 各 example 終了時にロールバック。development への実測は GET のみで書き込みなし。
 `rails runner` で使った `secret_key_base` はコマンド内の一時値（ファイル・DB に残していない）。
+
+---
+
+## 5. 追補（2026-12-12）: Basic 認証とロックアウト
+
+Issue 本文と j-credit 附属文書 20 別紙 a/b を照合した結果、前回の「Basic 認証は
+入れない」という判断を **Basic 認証を入れる** に変更した。あわせてログインの
+ロックアウト（Issue 本文の「ログイン失敗 10 回以下でロック」）を実装した。
+
+### 追加した振る舞い
+
+| # | 振る舞い | 分類 | 仕様例 |
+|---|---|---|---|
+| E-1 | `ADMIN_BASIC_AUTH_USER` / `ADMIN_BASIC_AUTH_PASSWORD` の両方が設定されているときだけ `/admin` 配下に Basic 認証を要求 | 正常系 | 両方設定 → 401 + `WWW-Authenticate` |
+| E-2 | 未設定なら従来どおり（ログイン画面による認証のみ） | 回帰（後方互換） | ENV 未設定 → 302 |
+| E-3 | 片方だけ・空文字は無効（空パスワードで開けない） | エッジ | `ADMIN_BASIC_AUTH_USER` のみ → 302 |
+| E-4 | 資格情報が正しければ通過（未ログインならログインへ 302） | 正常系 | 正しい user/password → 302 |
+| E-5 | IP 許可リストと併用でき、IP 拒否が先（403 は 401 に優先） | エッジ | 許可外 IP + 正しい Basic 資格情報 → 403 |
+| E-6 | 一般画面と `/login` は Basic 認証の対象外 | 回帰 | `/ja` → 401 にならない |
+| F-1 | ログイン失敗 10 回で `locked_at` が入り、正しいパスワードでもログインできない（全ユーザー対象） | 正常系 | 9 回は非ロック / 10 回目でロック |
+| F-2 | 30 分の経過で自動解除（`unlock_strategy = :time`） | 正常系 | 29 分はロック / 31 分でログイン可 |
+| F-3 | `unlock_access!` で即時解除できる（運用手順） | 正常系 | ロック後に解除 → ログイン可 |
+| F-4 | ロック中の試行はロック期限を延ばさない | エッジ | `locked_at` 不変 |
+| F-5 | ログイン成功で失敗回数が 0 に戻る | 回帰 | `failed_attempts` 3 → 0 |
+| G-1 | `ADMIN_ALLOWED_IPS` の CIDR 判定・空なら素通り（既存実装の回帰固定） | 回帰 | 既存 spec で確認（新規実装なし） |
+
+### 実装メモ
+
+- Basic 認証の判定は `AdminAccessControl`（PORO）に寄せ、コントローラは
+  `ApplicationController#check_http_auth` と同じ `authenticate_with_http_basic` /
+  `request_http_basic_authentication` を使う。比較は定数時間。
+- ロックアウトは Devise 標準の `:lockable`。列は `people` に追加（`failed_attempts` /
+  `locked_at` / `unlock_token`）。`unlock_token` は `:time` 解除では未使用だが、
+  Devise 標準の 3 列をそろえて将来の `:email` 解除で列追加を挟まないようにした。
+- ロック解除メールは送らない（攻撃者がロックを誘発してメールを送らせるのを避ける）。
+- **2FA（TOTP）は実装済みのため今回の追加実装は不要**（`rotp ~> 6.3`、
+  `app/models/person/concerns/two_factor_authentication.rb`、
+  `app/controllers/concerns/two_factor_login.rb`、
+  `app/controllers/two_factor_settings_controller.rb`）。残るのは「管理者に必須化するか」
+  という方針判断（コード変更ではなくポリシー）。
+
+### 検証結果（追補分）
+
+| 検証 | コマンド | 結果 |
+|---|---|---|
+| 追加 spec（Basic 認証・ロックアウト・IP 制限の回帰） | `bundle exec rspec spec/services/admin_access_control_spec.rb spec/requests/admin_basic_auth_spec.rb spec/requests/admin_access_control_spec.rb spec/models/person_lockable_spec.rb spec/requests/login_lockout_spec.rb` | **52 examples, 0 failures** |
+| 既存 spec の回帰 | `spec/requests spec/controllers/admin2 spec/models/person_spec.rb spec/services spec/controllers/passwords_controller_spec.rb` を変更前（HEAD）と変更後で比較 | 変更前 1421 examples / 138 failures、変更後 1445 examples / 138 failures。失敗 122 件の一覧が **完全一致**（webpack 成果物不足の 500 と Delayed::Job の環境制約） |
+| マイグレーション | `SCHEMA_FORMAT=sql RAILS_ENV=test rake db:schema:load` → `rake db:migrate` → `db:schema:dump` | `people` に 3 列と `index_people_on_unlock_token` を追加。`db/structure.sql` は追加分だけの差分 |
+| RuboCop | 変更ファイル | no offenses |
+| Zeitwerk | `rails zeitwerk:check` | OK |
+
