@@ -30,6 +30,8 @@
 
 class ListingImage < ApplicationRecord
 
+  include ImageAttachmentValidation
+
   belongs_to :listing, touch: true
   belongs_to :author, :class_name => "Person"
 
@@ -52,15 +54,14 @@ class ListingImage < ApplicationRecord
   before_create :set_position
 
   process_in_background :image, :processing_image_url => "/assets/listing_image/processing.png", :priority => 1
-  validates_attachment_size :image, :less_than => APP_CONFIG.max_image_filesize.to_i, :unless => Proc.new {|model| model.image.nil? }
-  validates_attachment_content_type :image,
-                                    :content_type => IMAGE_CONTENT_TYPE,
-                                    :unless => Proc.new {|model| model.image.nil? }
+  # 出品画像は誰でもアップロードできる経路。以前は APP_CONFIG.max_image_filesize
+  # （既定 100MB）までモデル検証を通っていたため、Caddy の 25MB までが実質の上限だった。
+  # 上限を画像の共通値（プロフィール・ロゴと同じ 10MB）に揃える（Issue #158）。
+  validates_image_attachment :image
 
   has_attached_file :email_image
-  validates_attachment_content_type :email_image,
-                                    :content_type => IMAGE_CONTENT_TYPE,
-                                    :unless => Proc.new {|model| model.email_image.nil? }
+  # email_image はサーバー側で合成する PNG（compose_email_image）。
+  validates_image_attachment :email_image
 
 
   def get_dimensions_for_style(style)

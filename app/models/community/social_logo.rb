@@ -18,6 +18,8 @@
 #
 
 class Community::SocialLogo < ApplicationRecord
+  include ImageAttachmentValidation
+
   belongs_to :community
 
   has_attached_file :image,
@@ -33,8 +35,7 @@ class Community::SocialLogo < ApplicationRecord
                     },
                     :keep_old_files => true
 
-  validates_attachment_content_type :image,
-                                    :content_type => IMAGE_CONTENT_TYPE
+  validates_image_attachment :image
 
   attr_reader :destroy_image
 

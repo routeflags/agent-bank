@@ -787,6 +787,15 @@ ja:
     your_email_address: あなたのメールアドレス
   errors:
     messages:
+      # 画像アップロードの拒否理由（Issue #158）。属性名＋これらの文言で
+      # 表示される（例:「画像 はJPG / PNG / GIF / WebP のいずれかで…」）。
+      attachment_content_type_invalid: は対応していないファイル形式です。JPG / PNG / GIF / WebP のいずれかを選んでください
+      attachment_extension_invalid: の拡張子が許可されていません。JPG / PNG / GIF / WebP のいずれかを選んでください
+      attachment_file_too_large: のファイルサイズが大きすぎます（上限 %{count}）
+      spoofed_media_type: の内容が拡張子・Content-Type と一致しません。正しい画像ファイルを選んでください
+      landing_page_asset_extension_invalid: 画像は JPG / PNG / GIF / WebP のいずれかをアップロードしてください
+      landing_page_asset_content_type_invalid: 画像ファイルとして読み取れませんでした。JPG / PNG / GIF / WebP のいずれかをアップロードしてください
+      landing_page_asset_too_large: 画像が大きすぎます。10MB 以下のファイルをアップロードしてください
       password_confirmation_mismatch: が新しいパスワードと一致しません
       invalid_date: は、有効な日付ではありません
       invalid_time: は、有効な時間ではありません

@@ -85,6 +85,7 @@ class Person < ApplicationRecord
   include ToView
   include OtpAuthenticatable
   include TwoFactorAuthentication
+  include ImageAttachmentValidation
 
   self.primary_key = "id"
 
@@ -289,9 +290,8 @@ class Person < ApplicationRecord
   process_in_background :image, priority: 1
 
   #validates_attachment_presence :image
-  validates_attachment_size :image, :less_than => 9.megabytes
-  validates_attachment_content_type :image,
-                                    :content_type => IMAGE_CONTENT_TYPE
+  # 既存の 9MB 上限を維持しつつ、拡張子・偽装の検証を加える（Issue #158）。
+  validates_image_attachment :image, max_size: 9.megabytes
 
   before_validation(:on => :create) do
     self.id = SecureRandom.urlsafe_base64

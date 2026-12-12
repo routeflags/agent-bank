@@ -24,7 +24,7 @@
 # Uploaded via API::V1::ChatAttachmentsController, referenced from
 # ChatMessage#metadata["attachment_id"].
 class ChatAttachment < ApplicationRecord
-  IMAGE_CONTENT_TYPE = %w[image/jpeg image/png image/gif image/webp].freeze
+  include ImageAttachmentValidation
 
   belongs_to :chat_session
   belongs_to :person
@@ -33,6 +33,7 @@ class ChatAttachment < ApplicationRecord
                     styles: { medium: "600x600>" },
                     convert_options: { all: "-strip" }
 
-  validates_attachment_content_type :image, content_type: IMAGE_CONTENT_TYPE
-  validates_attachment_size :image, less_than: 5.megabytes
+  # チャットの添付は会話に埋め込む画像だけ。サイズは既存の 5MB を維持する
+  # （一般の画像アップロードは 10MB。Issue #158）。
+  validates_image_attachment :image, max_size: 5.megabytes
 end

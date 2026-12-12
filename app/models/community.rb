@@ -128,6 +128,7 @@ class Community < ApplicationRecord # rubocop:disable Metrics/ClassLength
 
   include EmailHelper
   include AttachmentDestroyer
+  include ImageAttachmentValidation
 
   has_many :community_memberships, :dependent => :destroy
   has_many :members, -> { merge(CommunityMembership.accepted) }, :through => :community_memberships, :source => :person
@@ -224,8 +225,7 @@ class Community < ApplicationRecord # rubocop:disable Metrics/ClassLength
                     },
                     :keep_old_files => true
 
-  validates_attachment_content_type :logo,
-                                    :content_type => IMAGE_CONTENT_TYPE
+  validates_image_attachment :logo
 
   has_attached_file :wide_logo,
                     :styles => {
@@ -240,8 +240,7 @@ class Community < ApplicationRecord # rubocop:disable Metrics/ClassLength
                     },
                     :keep_old_files => true
 
-  validates_attachment_content_type :wide_logo,
-                                    :content_type => IMAGE_CONTENT_TYPE
+  validates_image_attachment :wide_logo
 
   has_attached_file :cover_photo,
                     :styles => {
@@ -252,8 +251,7 @@ class Community < ApplicationRecord # rubocop:disable Metrics/ClassLength
                     :default_url => ->(_){ ActionController::Base.helpers.asset_path("cover_photos/header/default.jpg") },
                     :keep_old_files => true
 
-  validates_attachment_content_type :cover_photo,
-                                    :content_type => IMAGE_CONTENT_TYPE
+  validates_image_attachment :cover_photo
 
   has_attached_file :small_cover_photo,
                     :styles => {
@@ -264,8 +262,7 @@ class Community < ApplicationRecord # rubocop:disable Metrics/ClassLength
                     :default_url => ->(_) { ActionController::Base.helpers.asset_path("cover_photos/header/default.jpg") },
                     :keep_old_files => true
 
-  validates_attachment_content_type :small_cover_photo,
-                                    :content_type => IMAGE_CONTENT_TYPE
+  validates_image_attachment :small_cover_photo
 
   has_attached_file :favicon,
                     :styles => {
@@ -277,8 +274,11 @@ class Community < ApplicationRecord # rubocop:disable Metrics/ClassLength
                     },
                     :default_url => ->(_) { ActionController::Base.helpers.asset_path("favicon.ico") }
 
-  validates_attachment_content_type :favicon,
-                                    :content_type => %w[image/jpeg image/png image/gif image/x-icon image/vnd.microsoft.icon]
+  # favicon は .ico も受け付ける（ブラウザのタブ表示用）。
+  validates_image_attachment :favicon,
+                             content_types: %w[image/jpeg image/png image/gif image/webp
+                                               image/x-icon image/vnd.microsoft.icon],
+                             file_extensions: %w[jpg jpeg png gif webp ico]
 
   # process_in_background definitions have to be after
   # after all attachments: https://github.com/jrgifford/delayed_paperclip/issues/129
