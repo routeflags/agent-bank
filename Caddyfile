@@ -31,6 +31,49 @@
 	header {
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
+
+		# ブラウザ機能の許可リスト（Issue #205 / ZAP baseline の F3）。
+		#
+		# 宣言しなかった機能はブラウザ既定（多くは `self`）のままで、自オリジンの
+		# 文書は使える。XSS で注入されたスクリプトも「自オリジン」なので、実装が
+		# 使っていない機能は `()` で全オリジン拒否にし、被害の幅を狭める。
+		# 許可を残すのは、コード上で実際に使っているものだけ:
+		#   geolocation      … app/assets/javascripts/googlemaps.js が地図の初期中心を
+		#                      現在地にする（getCurrentPosition）。塞ぐと地図が (0,0)
+		#                      になる
+		#   clipboard-write  … app/assets/javascripts/settings_mcp.js のコピーボタン
+		#                      （navigator.clipboard.writeText）
+		#   payment          … Stripe Elements（app/views/listing_conversations/
+		#                      _stripe_payment.haml が読み込む js.stripe.com の
+		#                      カード iframe）と 3DS。塞ぐとカード決済が壊れるので
+		#                      Stripe を明示許可する
+		# 触らない機能: fullscreen / autoplay / encrypted-media / picture-in-picture。
+		# YouTube 埋め込み（app/views/listings/show.haml、app/views/landing_page/）が
+		# 使い、`()` にすると全画面・自動再生・DRM が壊れる。宣言しなければ既定
+		# （概ね `self` で、iframe の `allow` 属性からの委譲）のままになる。
+		Permissions-Policy `accelerometer=(), camera=(), clipboard-read=(), display-capture=(), gamepad=(), gyroscope=(), hid=(), idle-detection=(), magnetometer=(), microphone=(), midi=(), publickey-credentials-get=(), screen-wake-lock=(), serial=(), usb=(), xr-spatial-tracking=(), clipboard-write=(self), geolocation=(self), payment=(self "https://js.stripe.com")`
+
+		# COOP。#205。`same-origin` にすると、自ページが開いた他オリジンの
+		# ポップアップから `window.opener` が見えなくなる。実測（Chrome で
+		# 本設定のページから別オリジンを `window.open`）: `same-origin` は
+		# `null`、`same-origin-allow-popups` は参照が残った。3DS（app/assets/
+		# javascripts/stripe_payment.js の handleCardAction）・PayPal 連携・
+		# SNS のシェアポップアップのような「開いた窓から戻る」導線を壊さない
+		# ため、後者にする。他オリジンから開かれた窓との結び付きは切れる。
+		Cross-Origin-Opener-Policy "same-origin-allow-popups"
+
+		# CORP。アセットもアップロード画像（public/system、Rails が自ホストで配信）
+		# も、参照元は自ページだけ（asset_host / CDN は未設定）。他オリジンの
+		# ページに <img> で読み込ませる用途は無い。SNS のカード画像・メールの画像は
+		# クローラやメールクライアントが取得するので CORP の対象外。
+		# 外部サイトからの画像直リンクを許す必要が出たら、`/system/*` だけ
+		# matcher を切って `cross-origin` にする。
+		Cross-Origin-Resource-Policy "same-origin"
+
+		# COEP（require-corp）は入れない。他オリジンの画像・iframe・スクリプトが
+		# すべて CORP/CORS 必須になり、Stripe の iframe と YouTube 埋め込みが
+		# 壊れる（crossOriginIsolated は不要）。
+
 		-Server
 		# 構成（Passenger のバージョン）を開示しない（Issue #191）。
 		-X-Powered-By

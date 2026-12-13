@@ -557,6 +557,7 @@ bundle exec rspec spec/requests/legacy_surfaces_spec.rb
 | `content-security-policy-report-only` | `default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' wss:; report-uri /csp-report` | OK（Report-Only。#191、9.8） |
 | `content-security-policy` | **無し** | Report-Only のため意図的に出さない（9.8） |
 | `x-powered-by` | **無し** | OK（Caddyfile の `-X-Powered-By` で削除。#191） |
+| `permissions-policy` / `cross-origin-opener-policy` / `cross-origin-resource-policy` | `camera=() microphone=() usb=() …`・`geolocation=(self)`・`payment=(self "https://js.stripe.com")` / `same-origin-allow-popups` / `same-origin` | Caddyfile に追加（#205）。値の選び方は Caddyfile のコメント参照。**本番は未反映**なので、デプロイ後に `curl -sI` で確認する |
 
 ### 9.2 静的解析の実施記録
 
