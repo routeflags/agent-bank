@@ -1180,6 +1180,7 @@ ja:
       send_instructions: あなたのパスワードのリセット方法が記載されたメールが、まもなく届きます。
       you_cannot_reply_to_a_closed_offer: クローズ済みのオファーに対し返信できません
       you_cannot_send_message_to_yourself: あなた自身へメッセージを送れません
+      listing_cannot_start_transaction: この出品は取引を開始できません（販売方法が設定されていません）
       you_followed_listing: 出品をフォロー中です
       you_have_already_given_feedback_about_this_event: 既にこの取引に関してレビューを書いています
       you_are_now_member: "%{service_name}へようこそ！"

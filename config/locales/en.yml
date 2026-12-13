@@ -1436,6 +1436,8 @@ en:
         your password in a few minutes.
       you_cannot_reply_to_a_closed_offer: You cannot reply to a closed offer
       you_cannot_send_message_to_yourself: You cannot send a message to yourself
+      listing_cannot_start_transaction: This listing cannot start a transaction
+        (no sales method is set up for it)
       you_followed_listing: You are now following this listing
       you_have_already_given_feedback_about_this_event: You have already given feedback
         about this event

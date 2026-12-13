@@ -337,8 +337,20 @@ class TransactionsController < ApplicationController
       ->(_, listing_model) {
         Result::Success.new(listing_model.author)
       },
+      # 出品に取引プロセスが無い場合（`listings.transaction_process_id` は NULL
+      # 可）、`Process#get` に process_id を渡さないことになり、「コミュニティの
+      # 全プロセス」の Array が返る。そのまま進むと `process.process` が Array に
+      # 対して呼ばれて 500 になるので、ここで「取引を開始できない出品」として
+      # 返す（`ListingPresenter#process` も同じ条件で nil を返している）。
       ->(_, listing_model, *rest) {
-        TransactionService::API::API.processes.get(community_id: @current_community.id, process_id: listing_model.transaction_process_id)
+        if listing_model.transaction_process_id.nil?
+          Result::Error.new(
+            "Listing #{listing_model.id} has no transaction process",
+            { error_tr_key: "layouts.notifications.listing_cannot_start_transaction" }
+          )
+        else
+          TransactionService::API::API.processes.get(community_id: @current_community.id, process_id: listing_model.transaction_process_id)
+        end
       },
       ->(*) {
         Result::Success.new(@current_community.active_payment_types)
