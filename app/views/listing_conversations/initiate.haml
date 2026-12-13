@@ -3,8 +3,9 @@
   ST.transaction.initializePayPalBuyForm("transaction-form", #{paypal_analytics_event.to_json.html_safe});
 
 - content_for :extra_javascript do
-  :javascript
-    $('#transaction-agreement-read-more').click(function() { $('#transaction-agreement-content').lightbox_me({centered: true, zIndex: 1000000}); });
+  = javascript_tag(nonce: true) do
+    :plain
+      $('#transaction-agreement-read-more').click(function() { $('#transaction-agreement-content').lightbox_me({centered: true, zIndex: 1000000}); });
 
 - content_for :title_header do
   %h1
@@ -89,21 +90,22 @@
   %noscript
     = "For security reasons JavaScript has to be enabled"
   - content_for :extra_javascript do
-    :javascript
-      $(function(){
-        $(".checkout-with-paypal-button").click(function(){
+    = javascript_tag(nonce: true) do
+      :plain
+        $(function(){
+          $(".checkout-with-paypal-button").click(function(){
+            $("#payment_type").val("paypal");
+          });
+          $(".checkout-with-stripe-button").click(function(){
+            $("#payment_type").val("stripe");
+          });
+        });
+        $(".paypal-image").click(function(){
           $("#payment_type").val("paypal");
+          var form = $("#transaction-form");
+          form.validate();
+          $('input[stripe-shipping-address]').each(function(){
+            $(this).rules('remove');
+          });
+          form.trigger("submit");
         });
-        $(".checkout-with-stripe-button").click(function(){
-          $("#payment_type").val("stripe");
-        });
-      });
-      $(".paypal-image").click(function(){
-        $("#payment_type").val("paypal");
-        var form = $("#transaction-form");
-        form.validate();
-        $('input[stripe-shipping-address]').each(function(){
-          $(this).rules('remove');
-        });
-        form.trigger("submit");
-      });

@@ -223,6 +223,75 @@ describe "CSP nonce: 変換したページの描画（Issue #202）", type: :req
     end
   end
 
+  # --- 取引・決済 ---
+  #
+  # 購入の開始（`/listings/:id/initiate`）・取引の確認・受け取り確認・決済設定。
+  describe "取引・決済" do
+    around do |example|
+      original = ActionController::Base.allow_forgery_protection
+      ActionController::Base.allow_forgery_protection = false
+      example.run
+      ActionController::Base.allow_forgery_protection = original
+    end
+
+    before(:all) do
+      DatabaseCleaner.start
+
+      @domain = "csp-nonce-tx.custom.org"
+      @community = FactoryBot.create(:community, domain: @domain, use_domain: true,
+                                                 settings: { "locales" => ["ja"] })
+      @community.reload
+      @seller = FactoryBot.create(:person, username: "csptxseller",
+                                          community_id: @community.id)
+      FactoryBot.create(:community_membership, person: @seller, community: @community)
+      @buyer = FactoryBot.create(:person, username: "csptxbuyer",
+                                         community_id: @community.id)
+      FactoryBot.create(:community_membership, person: @buyer, community: @community)
+      enable_stripe_for(@community)
+      @listing = FactoryBot.create(:listing, community_id: @community.id,
+                                              author: @seller)
+    end
+
+    after(:all) do
+      DatabaseCleaner.clean
+    end
+
+    def create_transaction(state, gateway: "stripe")
+      conversation = FactoryBot.create(:conversation, community: @community)
+      FactoryBot.create(:participation, conversation: conversation, person: @seller,
+                                        is_starter: true)
+      FactoryBot.create(:participation, conversation: conversation, person: @buyer,
+                                        is_starter: false)
+      FactoryBot.create(:transaction,
+                        community: @community,
+                        listing: @listing,
+                        starter: @buyer,
+                        listing_author: @seller,
+                        conversation: conversation,
+                        current_state: state,
+                        payment_gateway: gateway)
+    end
+
+    it "購入の開始（listing_conversations/initiate と決済手段の部分テンプレート）" do
+      sign_in(@domain, @buyer)
+      get "http://#{@domain}/ja/listings/#{@listing.id}/initiate"
+      expect_nonce_on_inline_scripts("/ja/listings/:id/initiate")
+    end
+
+    it "受け取り確認（accept_preauthorized_conversations/accept）" do
+      tx = create_transaction(:preauthorized)
+      sign_in(@domain, @seller)
+      get "http://#{@domain}/ja/#{@seller.username}/messages/#{tx.id}/accept_preauthorized"
+      expect_nonce_on_inline_scripts("/messages/:id/accept_preauthorized")
+    end
+
+    it "決済設定（payment_settings/index と _paypal_wizard）" do
+      sign_in(@domain, @seller)
+      get "http://#{@domain}/ja/#{@seller.username}/settings/payments"
+      expect_nonce_on_inline_scripts("/settings/payments")
+    end
+  end
+
   # --- 管理画面（admin2） ---
   #
   # `app/views/admin2/**` は画面数が多く、設定値で描画が変わる画面も多い。ここでは

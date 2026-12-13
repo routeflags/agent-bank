@@ -3,8 +3,9 @@
 %body
   = javascript_include_tag 'application'
 
-  :javascript
-    ST.transaction.initializeCreatePaymentPoller('#{op_status_url}', '#{redirect_url}');
+  = javascript_tag(nonce: true) do
+    :plain
+      ST.transaction.initializeCreatePaymentPoller('#{op_status_url}', '#{redirect_url}');
 
   .paypal-loading
     %h1.paypal-loading-title

@@ -2,26 +2,27 @@
   %h1= t("layouts.no_tribe.inbox")
 
 - content_for :extra_javascript do
-  :javascript
-    (function() {
-      var btn = $('#send_testimonial_button');
+  = javascript_tag(nonce: true) do
+    :plain
+      (function() {
+        var btn = $('#send_testimonial_button');
 
-      btn.click(function() {
-        disable_and_submit("#accept-reject-form", $("#accept-reject-form"), "false", '#{I18n.locale}');
-      });
+        btn.click(function() {
+          disable_and_submit("#accept-reject-form", $("#accept-reject-form"), "false", '#{I18n.locale}');
+        });
 
-      ST.initializeRadioButtons({
-        buttons: [".js-accept-radio-button", ".js-accept-close-radio-button", ".js-reject-radio-button"],
-        input: ".js-accept-status",
-        callback: function(selector) {
-          switch(selector) {
-            case ".js-accept-radio-button": btn.text('#{t("conversations.accept.accept")}'); break;
-            case ".js-accept-close-radio-button": btn.text('#{t("conversations.accept.accept")}'); break;
-            case ".js-reject-radio-button": btn.text('#{t("conversations.accept.decline")}'); break;
+        ST.initializeRadioButtons({
+          buttons: [".js-accept-radio-button", ".js-accept-close-radio-button", ".js-reject-radio-button"],
+          input: ".js-accept-status",
+          callback: function(selector) {
+            switch(selector) {
+              case ".js-accept-radio-button": btn.text('#{t("conversations.accept.accept")}'); break;
+              case ".js-accept-close-radio-button": btn.text('#{t("conversations.accept.accept")}'); break;
+              case ".js-reject-radio-button": btn.text('#{t("conversations.accept.decline")}'); break;
+            }
           }
-        }
-      })
-    })();
+        })
+      })();
 .conversation-status-form.centered-section
   %h2= t("conversations.accept.details")
 
@@ -149,8 +150,9 @@
           = t("common.paypal_fee_info.body_text_accept", link_to_paypal: link_to_paypal, paypal_commission: paypal_commission).html_safe
 
       - content_for :extra_javascript do
-        :javascript
-          $('#paypal_fee_info_link').click(function() { $('#paypal_fee_info_content').lightbox_me({centered: true, zIndex: 1000000}); });
+        = javascript_tag(nonce: true) do
+          :plain
+            $('#paypal_fee_info_link').click(function() { $('#paypal_fee_info_content').lightbox_me({centered: true, zIndex: 1000000}); });
 
 
   = render partial: "transactions/shipping_address", locals: { shipping_address: @transaction.shipping_address }

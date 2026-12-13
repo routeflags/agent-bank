@@ -108,8 +108,9 @@
               minimum_transaction_fee: MoneyViewUtils.to_humanized(presenter.minimum_commission)).html_safe
 
         - content_for :extra_javascript do
-          :javascript
-            $('#paypal_fee_info_link').click(function() { $('#paypal_fee_info_content').lightbox_me({centered: true, zIndex: 1000000}); });
+          = javascript_tag(nonce: true) do
+            :plain
+              $('#paypal_fee_info_link').click(function() { $('#paypal_fee_info_content').lightbox_me({centered: true, zIndex: 1000000}); });
 - else
 
   - content_for :javascript do

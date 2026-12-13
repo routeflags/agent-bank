@@ -54,9 +54,10 @@
             = render "paypal_wizard", presenter: @presenter
 
       - content_for :extra_javascript do
-        :javascript
-          $("#toggle_stripe_wizard").click(function(){$("#stripe_wizard").show(); $(this).hide(); return false;});
-          $("#toggle_paypal_wizard").click(function(){$("#paypal_wizard").show(); $(this).hide(); return false;});
+        = javascript_tag(nonce: true) do
+          :plain
+            $("#toggle_stripe_wizard").click(function(){$("#stripe_wizard").show(); $(this).hide(); return false;});
+            $("#toggle_paypal_wizard").click(function(){$("#paypal_wizard").show(); $(this).hide(); return false;});
 
   - elsif @presenter.paypal_enabled
     = render "paypal_wizard", presenter: @presenter
