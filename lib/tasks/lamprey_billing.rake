@@ -18,6 +18,10 @@ require "csv"
 #
 #   bin/rails 'lamprey:billing:reconcile[2026-10-01,2026-10-31,-]' < invoice.csv
 #
+# reconcile は差が出た行について、請求 CSV の行（期間）ごとの内訳も出す
+# （`BillingInvoiceReconciliation.breakdown`）。請求 CSV の誤りは
+# スタックトレースではなく 1 行のエラーで止まる。
+#
 # 環境変数（原価分析の前提を上書きする）:
 #
 #   USD_JPY_RATE=150      為替（円/USD）。既定 150
@@ -182,7 +186,8 @@ module LampreyBilling
     return $stdin.read if reference == "-"
     return File.read(reference) if File.file?(reference)
 
-    abort "[lamprey:billing:reconcile] ファイルが見つかりません: #{reference}"
+    abort "[lamprey:billing:reconcile] ファイルが見つかりません: #{reference}" \
+          "（標準入力で渡すなら '-' を指定。雛形は lamprey:billing:invoice_template）"
   end
 
   # --- 突合の表示 -----------------------------------------------------------
@@ -190,32 +195,63 @@ module LampreyBilling
   def print_reconciliation(result, out: $stdout)
     out.puts "[lamprey:billing:reconcile] 期間 #{result.from} 〜 #{result.to}（UTC）" \
              " / 閾値 ±#{percent(result.threshold_pct, digits: 0)}% / 通貨 USD"
+    out.puts "  請求 CSV: #{result.invoice_row_count} 行 / 期間 #{invoice_range_label(result)}"
     out.puts "  対象 / 見積り(USD) / 実請求(USD) / 差分率 / 判定"
     result.comparisons.each { |row| out.puts comparison_line(row) }
     out.puts "  ---"
     out.puts comparison_line(result.total)
+    print_breakdowns(result, out: out)
     result.notes.each { |note| out.puts "  ※ #{note}" }
     print_token_comparison(result, out: out)
-    out.puts(
-      if result.over_threshold?
-        "  ⚠ 閾値を超えた行があります（ai_models の単価と OpenAI の実単価を確認してください）"
-      else
-        "  すべて閾値内です"
-      end
-    )
+    out.puts conclusion(result)
+  end
+
+  def invoice_range_label(result)
+    from, to = result.invoice_range
+    return "不明" if from.nil?
+
+    "#{from} 〜 #{to}"
   end
 
   def comparison_line(row)
     "  #{row.label} / #{usd(row.estimated_usd)} / #{usd(row.actual_usd)} / " \
-      "#{diff_label(row)} / #{row.status_label}"
+      "#{diff_label(row.diff_pct)} / #{row.status_label}"
   end
 
-  def diff_label(row)
-    value = row.diff_pct
+  # 差が出た行について、請求 CSV のどの行（期間）がその差を作ったかを出す。
+  #
+  # 見積りはモデル単位にしか無いので、`report.cells`（日 × モデル）を
+  # 請求行の期間で切って並べる。どの期間でずれているかが分かれば、単価表の
+  # 取り違えか、特定日の記録漏れかを切り分けられる（§4）。
+  def print_breakdowns(result, out:)
+    result.comparisons.reject { |row| row.status == :ok || row.model.nil? }.each do |row|
+      breakdown = row.breakdown.to_a
+      next if breakdown.empty?
+
+      out.puts "  ● #{row.label}（#{row.status_label}）の請求 CSV の内訳"
+      breakdown.each do |part|
+        out.puts "    CSV #{part.line} 行目 / #{part.period.presence || '期間不明'} / " \
+                 "見積り #{usd(part.estimated_usd)} / 実請求 #{usd(part.actual_usd)} / " \
+                 "#{diff_label(part.diff_pct)}"
+      end
+    end
+  end
+
+  def diff_label(value)
     return "-" if value.nil?
 
     sign = value.positive? ? "+" : ""
     "#{sign}#{percent(value)}%"
+  end
+
+  # 差が無いときも「突合できなかった行」があれば閾値内と言い切らない。
+  def conclusion(result)
+    return "  ⚠ 閾値を超えた行があります（ai_models の単価と OpenAI の実単価を確認してください）" if result.over_threshold?
+    if result.unresolved?
+      return "  ⚠ 突合できていない行があります（実請求なし・見積りなし。§4 の切り分けへ）"
+    end
+
+    "  すべて閾値内です"
   end
 
   def print_token_comparison(result, out:)
@@ -224,10 +260,18 @@ module LampreyBilling
       # モデル別は差があるときだけ出す（合計は常に出す）。
       next if !row.equal?(result.total) && same_tokens?(row)
 
-      out.puts "  ※ #{row.label}: トークン 見積り in #{number(row.estimated_input_tokens.to_i)}" \
-               " / out #{number(row.estimated_output_tokens.to_i)}、実請求 in " \
-               "#{number(row.actual_input_tokens.to_i)} / out #{number(row.actual_output_tokens.to_i)}"
+      out.puts "  ※ #{row.label}: トークン 見積り in #{token_label(row.estimated_input_tokens)}" \
+               " / out #{token_label(row.estimated_output_tokens)}、実請求 in " \
+               "#{token_label(row.actual_input_tokens)} / out #{token_label(row.actual_output_tokens)}"
     end
+  end
+
+  # トークン数が無い（見積りが取れない）セルは 0 ではなく `-` にする
+  # （0 と書くと「記録が 0 件だった」と読めてしまう）。
+  def token_label(value)
+    return "-" if value.nil?
+
+    number(value)
   end
 
   def same_tokens?(row)
@@ -520,6 +564,9 @@ namespace :lamprey do
         report: report, invoice_rows: invoice_rows, threshold_pct: LampreyBilling.threshold_pct
       )
       LampreyBilling.print_reconciliation(result)
+    # 請求 CSV の誤りはスタックトレースではなく 1 行で返す（§3.4 の直し方が読める形）。
+    rescue BillingInvoiceReconciliation::ParseError, ArgumentError => e
+      abort "[lamprey:billing:reconcile] #{e.message}"
     end
 
     desc "1 クレジットあたりの実効原価をモデル別に出す"

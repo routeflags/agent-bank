@@ -54,6 +54,14 @@ RSpec.describe BillingInvoiceReconciliation do
         .to raise_error(described_class::ParseError, /実請求額/)
     end
 
+    it "列名が違うときは、見つかった見出しも出す（リネームだけで済むと分かるように）" do
+      expect { described_class.parse("period,model,total_cost_usd\n2026-10,gpt-4.1,0.60\n") }
+        .to raise_error(described_class::ParseError) { |e|
+          expect(e.message).to include("見つかった見出し: period, model, total_cost_usd")
+          expect(e.message).to include("「実請求額」の別名")
+        }
+    end
+
     it "空の実請求額は行番号付きで ParseError（無言で読み飛ばさない）" do
       csv = "期間,モデル,input_tokens,output_tokens,実請求額\n2026-10,gpt-4.1,,,\n"
 
@@ -157,6 +165,106 @@ RSpec.describe BillingInvoiceReconciliation do
       expect(labels).to include("OpenAI/gpt-4.1")
       expect(result.comparisons.find { |c| c.label == "OpenAI/gpt-4.1" }.status).to eq(:no_actual)
       expect(result.total.status).to eq(:no_actual)
+    end
+
+    it "請求 CSV の期間が対象期間の外なら注記する（期間の取り違え）" do
+      record_usage(gpt41)
+      rows = described_class.parse(
+        "期間,モデル,input_tokens,output_tokens,実請求額\n2026-09-01..2026-09-30,gpt-4.1,,,0.60\n"
+      )
+
+      result = described_class.compare(report: report_for, invoice_rows: rows)
+
+      expect(result.invoice_range).to eq([Date.new(2026, 9, 1), Date.new(2026, 9, 30)])
+      expect(result.notes.join).to include("が対象期間（2026-10-01 〜 2026-10-31）の外です")
+    end
+
+    it "請求 CSV が対象期間を覆わないときは部分的な突合として注記する" do
+      record_usage(gpt41)
+      rows = described_class.parse(
+        "期間,モデル,input_tokens,output_tokens,実請求額\n2026-10-01..2026-10-15,gpt-4.1,,,0.60\n"
+      )
+
+      result = described_class.compare(report: report_for, invoice_rows: rows)
+
+      expect(result.notes.join).to include("を覆っていません（部分的な突合として扱う）")
+    end
+
+    it "利用記録が 0 件ならその旨を注記する（黙って -100% にしない）" do
+      rows = described_class.parse("期間,モデル,実請求額\n2026-10,gpt-4.1,0.60\n")
+
+      result = described_class.compare(report: report_for, invoice_rows: rows)
+
+      expect(result.notes).to include(a_string_including("対象期間の利用記録が 0 件です"))
+      # 見積り 0 は「計算結果の 0」ではなく「見積りが無い」。
+      expect(result.total.estimated_usd).to be_nil
+      expect(result.total.status).to eq(:no_estimate)
+      expect(result.total.diff_pct).to be_nil
+    end
+
+    it "見積りが無い行の差分率は nil（-100% と書かない）" do
+      rows = described_class.parse(
+        "期間,モデル,input_tokens,output_tokens,実請求額\n2026-10,gpt-9-unknown,,,0.10\n"
+      )
+
+      row = described_class.compare(report: report_for, invoice_rows: rows).comparisons.first
+
+      expect(row.status).to eq(:no_estimate)
+      expect(row.diff_pct).to be_nil
+    end
+  end
+
+  describe ".breakdown" do
+    # 見積りは日 × モデル（`report.cells`）から請求行の期間で切り出す。
+    it "請求 CSV の行（期間）ごとに、その期間の見積りと並べる" do
+      record_usage(gpt41, input: 60_000, output: 30_000, at: "2026-10-05 09:00")
+      record_usage(gpt41, input: 40_000, output: 20_000, at: "2026-10-20 09:00")
+      rows = described_class.parse(<<~CSV)
+        期間,モデル,input_tokens,output_tokens,実請求額
+        2026-10-01..2026-10-15,gpt-4.1,"60,000","30,000",0.25
+        2026-10-16..2026-10-31,gpt-4.1,"40,000","20,000",0.15
+      CSV
+
+      parts = described_class.compare(report: report_for, invoice_rows: rows)
+                                .comparisons.first.breakdown
+
+      expect(parts.map(&:line)).to eq([2, 3])
+      expect(parts.map(&:period)).to eq(["2026-10-01..2026-10-15", "2026-10-16..2026-10-31"])
+      expect(parts.map { |part| part.estimated_usd.to_f }).to eq([0.36, 0.24])
+      expect(parts.map { |part| part.actual_usd.to_f }).to eq([0.25, 0.15])
+      expect(parts.map { |part| part.diff_pct.to_f }).to eq([44.0, 60.0])
+    end
+
+    it "期間が読めない行の見積りは nil（推測で埋めない）" do
+      record_usage(gpt41)
+      rows = described_class.parse("期間,モデル,,,実請求額\n未設定,gpt-4.1,,,0.60\n")
+
+      part = described_class.compare(report: report_for, invoice_rows: rows)
+                            .comparisons.first.breakdown.first
+
+      expect(part.period).to eq("未設定")
+      expect(part.estimated_usd).to be_nil
+      expect(part.diff_pct).to be_nil
+    end
+  end
+
+  describe ".period_dates" do
+    it "暦月は月初と月末に展開する" do
+      expect(described_class.period_dates("2026-10"))
+        .to eq([Date.new(2026, 10, 1), Date.new(2026, 10, 31)])
+    end
+
+    it "範囲の両端を読む" do
+      expect(described_class.period_dates("2026-10-01..2026-10-31"))
+        .to eq([Date.new(2026, 10, 1), Date.new(2026, 10, 31)])
+    end
+
+    it "1 日だけ・空・壊れた値も安全に扱う" do
+      expect(described_class.period_dates("2026-10-05")).to eq([Date.new(2026, 10, 5)])
+      expect(described_class.period_dates("")).to eq([])
+      expect(described_class.period_dates(nil)).to eq([])
+      expect(described_class.period_dates("2026-13-01")).to eq([])
+      expect(described_class.period_dates("10月")).to eq([])
     end
   end
 
