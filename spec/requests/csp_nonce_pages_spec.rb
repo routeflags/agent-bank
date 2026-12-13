@@ -290,6 +290,21 @@ describe "CSP nonce: 変換したページの描画（Issue #202）", type: :req
       get "http://#{@domain}/ja/#{@seller.username}/settings/payments"
       expect_nonce_on_inline_scripts("/settings/payments")
     end
+
+    # `transactions/new.haml` の `:javascript` を #202 の最終段階で変換した。
+    it "取引の開始（transactions/new）" do
+      process = FactoryBot.create(:transaction_process,
+                                  community_id: @community.id,
+                                  process: "none",
+                                  author_is_seller: false)
+      listing = FactoryBot.create(:listing, community_id: @community.id,
+                                            author: @seller,
+                                            transaction_process_id: process.id)
+
+      sign_in(@domain, @buyer)
+      get "http://#{@domain}/ja/transactions/new?listing_id=#{listing.id}"
+      expect_nonce_on_inline_scripts("/transactions/new")
+    end
   end
 
   # --- アカウント ---
@@ -329,6 +344,19 @@ describe "CSP nonce: 変換したページの描画（Issue #202）", type: :req
       # `/settings/mcp` は本人の URL へリダイレクトするので、その先を開く。
       get "http://#{@domain}/ja/#{@person.username}/settings/mcp"
       expect_nonce_on_inline_scripts("/:username/settings/mcp")
+    end
+
+    # `admin/community_listings/_table.haml` の `:javascript` を #202 の最終段階
+    # で変換した。設定画面からこの部分テンプレートが描画される。
+    it "自分の出品（settings/listings。admin/community_listings/_table）" do
+      FactoryBot.create(:listing, community_id: @community.id,
+                                  author: @person,
+                                  title: "CSP 設定画面の出品")
+
+      sign_in(@domain, @person)
+      get "http://#{@domain}/ja/#{@person.username}/settings/listings"
+      expect_nonce_on_inline_scripts("/:username/settings/listings")
+      expect(response.body).to include("CSP 設定画面の出品")
     end
 
     it "フィードバック（testimonials/new）" do

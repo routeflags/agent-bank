@@ -54,5 +54,6 @@
 
 - content_for :extra_javascript do
   = js_t ["admin.communities.listings.status.all", "admin.communities.listings.status.selected_js"], true
-  :javascript
-    window.ST.Listings.init();
+  = javascript_tag(nonce: true) do
+    :plain
+      window.ST.Listings.init();

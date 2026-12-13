@@ -1,6 +1,7 @@
 - content_for :extra_javascript do
-  :javascript
-    ST.transaction.initializeFreeTransactionForm('#{I18n.locale}');
+  = javascript_tag(nonce: true) do
+    :plain
+      ST.transaction.initializeFreeTransactionForm('#{I18n.locale}');
 
 - content_for :title_header do
   %h1

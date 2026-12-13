@@ -1,6 +1,7 @@
 - content_for :extra_javascript do
-  :javascript
-    ST.ConfirmConversation.init({});
+  = javascript_tag(nonce: true) do
+    :plain
+      ST.ConfirmConversation.init({});
 
 - content_for :title_header do
   %h1= t("layouts.no_tribe.inbox")
