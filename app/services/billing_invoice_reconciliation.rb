@@ -438,10 +438,21 @@ module BillingInvoiceReconciliation
     normalized = name.to_s.strip.downcase
     return nil if normalized.empty?
 
-    exact = models.find { |model| model.model_id.to_s.downcase == normalized }
+    # 雛形（`lamprey:billing:invoice_template`）は `OpenAI/gpt-4.1` の形で
+    # 出力する（`BillingUsageReport.model_label`）。そのまま戻すと model_id と
+    # 一致せず「見積りなし」になるため、provider 付きのラベルも受ける（Issue #122）。
+    bare = normalized.split("/").last.to_s
+    [normalized, bare].uniq.reject(&:empty?).each do |candidate|
+      exact = models.find { |model| model.model_id.to_s.downcase == candidate }
+      return exact if exact
+    end
+
+    exact = models.find do |model|
+      BillingUsageReport.model_label(model).to_s.downcase == normalized
+    end
     return exact if exact
 
-    prefix = "#{normalized}-"
+    prefix = "#{bare}-"
     matches = models.select do |model|
       candidate = model.model_id.to_s.downcase
       !candidate.empty? && prefix.start_with?("#{candidate}-")

@@ -105,6 +105,22 @@ RSpec.describe BillingInvoiceReconciliation do
       expect(result.total.status).to eq(:ok)
     end
 
+    it "雛形のままの provider 付きラベル（OpenAI/gpt-4.1）でも突合できる" do
+      record_usage(gpt41)
+      rows = described_class.parse(
+        "期間,モデル,input_tokens,output_tokens,実請求額\n" \
+        "2026-10,OpenAI/gpt-4.1,100000,50000,0.60\n"
+      )
+
+      result = described_class.compare(report: report_for, invoice_rows: rows, threshold_pct: 10)
+
+      row = result.comparisons.first
+      # ラベルで引けずに「見積りなし」になると、合計だけ一致して原因が分からなくなる。
+      expect(row.status).to eq(:ok)
+      expect(row.estimated_usd.to_f).to eq(0.6)
+      expect(row.label).to eq("OpenAI/gpt-4.1")
+    end
+
     it "差が閾値を超えたら :over と警告フラグ" do
       record_usage(gpt41)
       rows = described_class.parse(
