@@ -12,7 +12,9 @@ gem 'sass-rails', '~> 5.0.6'
 gem 'compass', git: 'https://github.com/Charly3X/compass.git'
 gem 'compass-rails', '~> 4.0.0'
 
-gem 'jquery-rails', '~> 4.4.0'
+# 4.6.1 で同梱 jQuery が 3.7.1 になる（4.4.0 の jquery.js は 1.12.4）。
+# Sprockets 側は `//= require jquery3` で 3.x を読む（Issue #204）。
+gem 'jquery-rails', '~> 4.6.1'
 
 # Bundle the extra gems:
 

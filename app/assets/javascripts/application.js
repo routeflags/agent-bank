@@ -20,7 +20,9 @@
 // It's not advisable to add code directly here, but if you do, it'll appear at the bottom of the
 // the compiled file.
 //
-//= require jquery
+// jQuery 本体は jquery-rails 同梱の jquery3（3.7.1）を読む。
+// 旧来の jquery（1.12.4）は CVE-2019-11358 / CVE-2020-11022・11023 で脆弱なので使わない。
+//= require jquery3
 //= require jquery-ui-1.9.2.custom
 //= require jquery.ui.touch-punch.min.js
 //= require jquery_ujs

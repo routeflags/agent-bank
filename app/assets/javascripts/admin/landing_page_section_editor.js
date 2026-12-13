@@ -48,7 +48,7 @@
 
     $.validator.addMethod('count-validation', function(value, element, params) {
       var name = $(element).data("counter-name");
-      var count = $(".menu-link-sortable:visible").size();
+      var count = $(".menu-link-sortable:visible").length;
       var min = $(element).data("min");
       var max = $(element).data("max");
       if (max) {
