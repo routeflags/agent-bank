@@ -1,7 +1,16 @@
 @import "mixins/all";
 
-.paypal-button-wrapper {
+// 注文確定の送信中に出すスピナー。押下後に JS（`transaction.js` /
+// `stripe_payment.js`）が `.show()` / `.hide()` で切り替えるので、初期状態は
+// CSS で隠す。以前はテンプレートのインライン style（`display: none`）で隠して
+// いたが、CSP の `style-src` から `unsafe-inline` を外す準備としてここへ移した。
+// `.paypal-button-wrapper` の外にも置かれる（`initiate.haml`）ので修飾なしで
+// 効かせる。jQuery の `.show()` はインライン style を書くのでこの規則に勝つ。
+.paypal-button-loading-img {
+  display: none;
+}
 
+.paypal-button-wrapper {
   .checkout-with-paypal-button, .checkout-with-stripe-button {
     float: left;
     outline: 0;

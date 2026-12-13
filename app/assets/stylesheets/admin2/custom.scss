@@ -10,6 +10,14 @@
   opacity: 0.35
 }
 
+// 右側に単位のボックス（`.input-group-append`）が連結する入力欄は、左の角だけ
+// 丸める。以前は各入力欄のインライン style に書いていた（CSP の `style-src` から
+// `unsafe-inline` を外す準備としてここへ移した）。
+// 対象: `admin2/payment_system/stripe/_form_stripe`・`paypal/_form_paypal`。
+.admin2-field-attached-left {
+  border-radius: 4px 0 0 4px;
+}
+
 input#colorpicker-color {
   border: 0;
   width: 0;

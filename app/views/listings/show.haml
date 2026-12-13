@@ -148,7 +148,7 @@
                   - if reason == :images_processing
                     = t("listings.show.processing_uploaded_image")
                   - else
-                    .raku-listing-hero__image-placeholder{style: "display:flex; align-items:center; justify-content:center; font-size:64px; background:var(--bg-card); border-radius:var(--radius-lg); aspect-ratio:16/10; color:var(--text-muted);"} 🤖
+                    .raku-listing-hero__image-placeholder 🤖
 
     -# ── Tab panels ─────────────────────────────────────────
     -# 機能・特徴パネル
@@ -335,7 +335,7 @@
 
     -# Seller activity
     - if @listing_presenter.received_testimonials.size > 0
-      .raku-seller-card{style: "flex-direction: column; align-items: flex-start; gap: 8px; padding: 16px;"}
+      .raku-seller-card.raku-seller-card--stacked
         .listing-author-activity-item
           .listing-author-activity-value
             = @listing_presenter.feedback_positive_percentage.to_s + "%"

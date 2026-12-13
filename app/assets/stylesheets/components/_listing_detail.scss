@@ -248,6 +248,20 @@ body.dark-theme {
     background-color: var(--bg-card);
   }
 
+  // 画像が無い（または処理中）ときのプレースホルダ。中身は絵文字 1 文字。
+  // 以前はテンプレートのインライン style で同じ指定をしていた（CSP の
+  // `style-src` から `unsafe-inline` を外す準備としてここへ移した）。
+  .raku-listing-hero__image-placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    aspect-ratio: 16 / 10;
+    font-size: 64px;
+    color: var(--text-muted);
+    background-color: var(--bg-card);
+    border-radius: var(--radius-lg);
+  }
+
   .raku-listing-hero__sidebar {
     display: flex;
     flex-direction: column;
@@ -377,6 +391,15 @@ body.dark-theme {
     display: flex;
     align-items: center;
     gap: 12px;
+  }
+
+  // 出品者の「取引実績」版。アバターではなく文章が並ぶので縦積みにする。
+  // 以前はテンプレートのインライン style で同じ指定をしていた。
+  .raku-seller-card--stacked {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 16px;
   }
 
   .raku-seller-card__avatar {
