@@ -866,6 +866,101 @@ CSP3 の仕様では、ディレクティブに nonce（またはハッシュ）
 `'unsafe-inline'` を尊重するが、`javascript_tag(nonce: true)` 側は nonce が
 返らなくなるだけで壊れない。
 
+#### nonce 化の第 2 段階（Issue #202、実装済み）
+
+- 実施日: 2026-12-13
+- 範囲: `app/views` の残りの Haml `:javascript`・ビュー直書きの `<script>`・
+  属性ハンドラを、ページ群ごとに `javascript_tag(nonce: true)` + `:plain` /
+  data 属性 + 委譲リスナへ置換した。**ポリシーは Report-Only のまま**で、
+  `unsafe-inline` / `unsafe-eval` / `style-src 'unsafe-inline'` は外していない。
+
+棚卸し（`ruby script/csp_inventory.rb`、着手時 `b1e1bec3` と完了時の両方に
+同じ版のスクリプトを当てて測り直した）:
+
+| 対象 | 着手時 | 完了時 | 差 |
+|---|---:|---:|---:|
+| Haml の `:javascript` | 83 箇所 / 70 ファイル | 7 箇所 / 7 ファイル | −76 |
+| 属性ハンドラ（`onclick=` 等） | 15 箇所 / 9 ファイル | 3 箇所 / 3 ファイル | −12 |
+| ビュー直書きの `<script>` | 11 箇所 / 7 ファイル | 8 箇所 / 5 ファイル | −3 |
+| style 属性 | 96 箇所（`style="` 73 / `style:` 23） | 96 箇所 | 0（次段階） |
+
+ページ群ごとのコミット:
+
+| 範囲 | 内容 |
+|---|---|
+| 共通レイアウト・解析タグ | `layouts/admin`・`layouts/design`・`layouts/react_page`（3）・`layouts/_intercom`（2）・`layouts/_markdown_help`・`analytics/_kissmetrics`・`analytics/_intercom.erb`・`layouts/_facebook_sdk`・`analytics/_customer_analytics_ga` |
+| 管理画面（admin2） | 33 箇所 / 37 ファイル。`onclick="Intercom('startTour', …)"` 3 箇所は `data-intercom-tour` + 管理画面レイアウトの委譲リスナ 1 箇所へ |
+| 旧デザイン編集（`/design`） | `design/design.haml` 6 箇所（`%pre` 内のサンプルコードも新しい書き方に揃えた） |
+| トップ・一覧と出品 | `homepage/_map`・`listings/*`（8）・`ApplicationHelper#js_t`。スライダー矢印・タブ・チャットボタン・住所入力の属性ハンドラ 12 箇所を data 属性 + 委譲リスナへ |
+| 取引・決済 | `accept_preauthorized_conversations/accept`（2）・`listing_conversations/*`（5）・`payment_settings/*`（2）・`paypal_service/success` |
+| アカウント | `people/show`・`settings/mcp`・`invitations/new`・`testimonials/new` |
+
+描画の確認は `spec/requests/csp_nonce_pages_spec.rb`（39 例）で行う。ページを
+実際に開き、実行されるインライン `<script>` がすべてヘッダの nonce と一致する
+ことと、`onclick=` / `onkeyup=` が消えたことを見る。属性ハンドラの置換は
+jsdom で「ツアーのリンクを押すと `Intercom('startTour', 215432)` が 1 回だけ
+呼ばれ、`preventDefault` される。関係ない要素のクリックでは呼ばれない」ことまで
+確認した（スクリプトはリポジトリに置いていない）。
+
+##### ランディングページは nonce を焼き込まない
+
+ランディングページ（`LandingPageController`）の HTML は `CLP::Caching` で
+キャッシュされ、次のリクエストに使い回される。リクエストごとに変わる nonce を
+焼き込むと、キャッシュから返した HTML の nonce とそのレスポンスのヘッダの
+nonce が食い違い、強制化後はそのページのインライン script がブロックされる。
+そこでこのコントローラのレスポンスだけ nonce を出さない
+（`request.content_security_policy_nonce_directives = []`）。nonce が無ければ
+ブラウザは `script-src` の `unsafe-inline` を尊重するので、Report-Only でも
+強制化後でも、この画面の既存の script はそのまま動く。
+
+この画面のインライン script（`landing_page.erb` 4 箇所・`_hero.erb`・
+`_topbar.erb`）と `onload=` はそのまま残している。**強制化の前に、この画面の
+script をバンドルへ出す（または別ファイル化する）必要がある**。
+
+第 1 段階で `analytics/_google_analytics_script.haml` を
+`javascript_tag(nonce: true)` にした結果、この画面は
+`ActionController::Metal` 配下で `content_security_policy_nonce` を解決できず
+**500 になっていた**（`spec/requests/landing_pages_spec.rb` が 23 例中 13 例
+失敗）。この段階で、部分テンプレートに `nonce` ローカルを足し、ランディング
+ページからは `nonce: false` を渡す形にして直した。
+
+##### 変換しなかったもの（理由付き）
+
+| 対象 | 箇所 | 理由 |
+|---|---:|---|
+| `admin/community_listings/_table`・`admin/community_transactions/_table` | 2 | 旧管理画面のテンプレート。ルーティングもコントローラも無く描画経路が存在しない（削除候補） |
+| `homepage/_custom_filters`・`homepage/_price_filter`・`homepage/_location_bar` | 3 | `homepage/_filters.haml` はどこからも render されておらず、描画経路が無い（削除候補） |
+| `listings/form/_location`・`listings/form/_destination` | 2（属性ハンドラ） | 参照が無く描画経路が無い（削除候補） |
+| `confirm_conversations/confirm` | 1 | この環境の community では `paid` 状態の取引を作れず、`in_valid_pre_state?` が常に false で 302 になる。描画を再現できない |
+| `transactions/new` | 1 | 画面自体が 500（`TransactionsController` の before_action が `process.process` を Array に対して呼ぶ既存の不具合） |
+| `layouts/mercury.html.erb` | 1 | 廃止した WYSIWYG（Mercury）のレイアウト。管理者でログインしても `/editor/*` が 404 で描画を再現できない（Issue #197） |
+| `analytics/_customer_analytics_ga` の gtag.js 読み込み | 1 | `src` 付きの外部 script。nonce は不要（外部オリジンの許可は `script-src` 側の話で、未対応） |
+| `admin2/advanced/custom_scripts` のエディタ初期化 | 1 | `custom_script_enabled? && !Rails.env.test?` のためテスト中は描画されない。ページ（200）は確認したが、このブロックの描画は未確認 |
+
+##### この段階で見つかった既存の不具合（この Issue では直していない）
+
+- `/ja/admin/general/privacy`・`/ja/admin/users/user-rights`:
+  `build_customization_with_defaults` が未定義で 500。
+- `/ja/admin/users/signup-and-login`: view が参照する `@community_customization`
+  をコントローラが設定しておらず 500。
+- `/ja/transactions/new`: 上記の 500。
+- `/ja/admin/payment-system/paypal`: Stripe だけが provisioned の状態で開くと
+  `order_permission_action` が locals に無く 500（PayPal も provisioned なら
+  描画できる）。
+
+##### 次にやること
+
+1. `style="…"` 96 箇所を CSS クラスへ移す（`style-src` の `unsafe-inline` を
+   外すため。nonce は要素の style 属性を許可できない）。
+2. `unsafe-eval` の発生源（lodash / core-js / html5shiv）をバンドルから外せるか
+   確認する。
+3. 上の「変換しなかったもの」のうち、描画経路のある画面
+   （`confirm_conversations/confirm`・`transactions/new`）を扱う。前者は状態の
+   作り方、後者はコントローラの不具合の修正が先。
+4. ランディングページのインライン script をバンドルへ出す。
+5. 残りが 0 になったら 1 週間 Report-Only で `[csp]` が 0 件であることを確認し、
+   `config.content_security_policy_report_only = false` にする。
+
 ---
 
 ## 10. 不正ログイン対策のチェック（Issue #152）

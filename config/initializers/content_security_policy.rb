@@ -71,18 +71,28 @@
 # 画面は壊れない）。未変換の `:javascript` が残っているページでは `[csp]` の
 # 違反行が増える。これは想定内で、残りの作業量を測るためのシグナル。
 #
-# 次の段階（この Issue ではやらない）: 残件は 2026-12-13 の機械的な
-# 再計測（`ruby script/csp_inventory.rb`）で次のとおり。
-#   1. 残りの Haml `:javascript` を `javascript_tag(nonce: true)` + `:plain` へ
-#      置換する（着手時 99 箇所 / 79 ファイル。#191 のあとの初回棚卸しで
-#      数え直すこと）。
-#   2. `onclick=` などの属性ハンドラを data 属性 + 1 箇所のイベント委譲へ
-#      置き換える（`script-src-attr` を締めるため。nonce では属性は許可できない。
-#      着手時に 15 箇所 / 9 ファイル。#191 の「14 箇所」は
-#      `landing_page.erb` の `onload=` を 1 つ数え漏れていた）。
-#   3. `style="..."` を CSS クラスへ移す（`style-src` の `unsafe-inline` を外す
-#      ため。nonce は要素の style 属性を許可できない。着手時に 96 箇所。
-#      内訳は `style="` が 73、Haml の `style:` が 23）。
+# 第 2 段階（Issue #202、実装済み）: 残りの Haml `:javascript`・ビュー直書きの
+# `<script>`・属性ハンドラをページ群ごとに変換した。2026-12-13 の
+# `ruby script/csp_inventory.rb`（着手時と完了時に同じ版を当てて測り直し）:
+#   :javascript     83 箇所 / 70 ファイル → 7 箇所 / 7 ファイル
+#   属性ハンドラ    15 箇所 / 9 ファイル  → 3 箇所 / 3 ファイル
+#   生 <script>     11 箇所 / 7 ファイル  → 8 箇所 / 5 ファイル
+#   style 属性      96 箇所（73 + 23）    → 96 箇所（未着手）
+# 残りと、変換しなかった理由は documents/guides/security_hardening.md の 9.8。
+#
+# ランディングページだけは nonce を出さない（`LandingPageController` が
+# `request.content_security_policy_nonce_directives = []` にする）。この画面の
+# HTML は CLP::Caching でキャッシュされ、リクエストごとの nonce を焼き込むと
+# 2 回目以降のレスポンスでヘッダの nonce と食い違うため。
+#
+# 次の段階（この Issue ではやらない）:
+#   1. `style="..."` 96 箇所を CSS クラスへ移す（`style-src` の `unsafe-inline`
+#      を外すため。nonce は要素の style 属性を許可できない）。
+#   2. `unsafe-eval` の発生源（lodash / core-js / html5shiv）をバンドルから
+#      外せるか確認する。
+#   3. 残り 7 箇所の `:javascript` と属性ハンドラ 3 箇所のうち、描画経路のある
+#      画面（`confirm_conversations/confirm`・`transactions/new`・
+#      ランディングページ）を扱う。前 2 つは先に不具合を直す必要がある。
 #   4. 残りが 0 になったら、1 週間 Report-Only で `[csp]` が 0 件であることを
 #      確認してから `config.content_security_policy_report_only = false` にする。
 #
