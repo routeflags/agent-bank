@@ -2,13 +2,14 @@
 
 require "rails_helper"
 
-# CSP の導入（Issue #191）。
+# CSP の導入（Issue #191）と nonce 化（Issue #202）。
 #
-# 強制ではなく **Report-Only** で配る。緩和（`'unsafe-inline'` / `'unsafe-eval'` /
-# `img-src https:`）は「外すと壊れる」と実測で確認したものだけを残している。
-# 実測と判断は `documents/guides/security_hardening.md` の 9.8。
-# 違反レポートの受け口（`/csp-report`）はコントローラを通さず、1 行だけログに
-# 残して 204 を返す。
+# 強制ではなく **Report-Only** で配る。緩和（`'unsafe-inline'` / `img-src https:`）
+# は「外すと壊れる」と実測で確認したものだけを残している。`'unsafe-eval'` は
+# #202 の最終段階で外した（読み込み時に評価される呼び出しが無いことを配信
+# バンドルで確認済み）。実測と判断は `documents/guides/security_hardening.md`
+# の 9.8。違反レポートの受け口（`/csp-report`）はコントローラを通さず、1 行だけ
+# ログに残して 204 を返す。
 RSpec.describe "Content-Security-Policy", type: :request do
   def policy_header
     response.headers["Content-Security-Policy-Report-Only"]
@@ -33,7 +34,9 @@ RSpec.describe "Content-Security-Policy", type: :request do
   it "残している緩和は実測で必要なものだけ" do
     get "/"
 
-    expect(policy_header).to include("script-src 'self' 'unsafe-inline' 'unsafe-eval'")
+    expect(policy_header).to include("script-src 'self' 'unsafe-inline'")
+    # 読み込み時に評価される `Function("return this")()` / `eval` は無い。
+    expect(policy_header).not_to include("unsafe-eval")
     expect(policy_header).to include("style-src 'self' 'unsafe-inline'")
     expect(policy_header).to include("img-src 'self' data: https:")
     expect(policy_header).to include("font-src 'self' data:")

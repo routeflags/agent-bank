@@ -75,14 +75,17 @@ describe "CSP の nonce（Issue #202）", type: :request do
     expect(first).not_to eq(second)
   end
 
-  it "ポリシーは Report-Only のままで、緩和（unsafe-inline / unsafe-eval）を外していない" do
+  it "ポリシーは Report-Only のままで、unsafe-eval を外している（#202 最終段階）" do
     get "http://#{@domain}/ja/"
 
-    # 強制ヘッダは出さない（切り替えは #202 の次段階）。
+    # 強制ヘッダは出さない（強制化は 1 週間の違反観測の後）。
     expect(response.headers["Content-Security-Policy"]).to be_nil
 
     header = response.headers["Content-Security-Policy-Report-Only"]
-    expect(header).to include("script-src 'self' 'unsafe-inline' 'unsafe-eval'")
+    # `unsafe-eval` は外した。`unsafe-inline` はランディングページ（nonce なし）
+    # と管理画面のカスタムスクリプトのために残す。
+    expect(header).to include("script-src 'self' 'unsafe-inline'")
+    expect(header).not_to include("unsafe-eval")
     expect(header).to include("style-src 'self' 'unsafe-inline'")
     expect(header).to include("form-action 'self'")
     expect(header).to include("report-uri /csp-report")

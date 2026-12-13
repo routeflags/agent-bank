@@ -554,7 +554,7 @@ bundle exec rspec spec/requests/legacy_surfaces_spec.rb
 | `x-content-type-options` | `nosniff` | OK |
 | `referrer-policy` | `strict-origin-when-cross-origin` | OK |
 | `x-permitted-cross-domain-policies` | `none` | OK |
-| `content-security-policy-report-only` | `default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' wss:; report-uri /csp-report` | OK（Report-Only。#191、9.8） |
+| `content-security-policy-report-only` | `default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self'; script-src 'self' 'unsafe-inline' 'nonce-…'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' wss:; report-uri /csp-report` | OK（Report-Only。#191 / #202、9.8）。`unsafe-eval` は #202 の最終段階で外した（**本番反映後に `curl -sI` で再確認する**） |
 | `content-security-policy` | **無し** | Report-Only のため意図的に出さない（9.8） |
 | `x-powered-by` | **無し** | OK（Caddyfile の `-X-Powered-By` で削除。#191） |
 | `permissions-policy` / `cross-origin-opener-policy` / `cross-origin-resource-policy` | `camera=() microphone=() usb=() …`・`geolocation=(self)`・`payment=(self "https://js.stripe.com")` / `same-origin-allow-popups` / `same-origin` | Caddyfile に追加（#205）。値の選び方は Caddyfile のコメント参照。**本番は未反映**なので、デプロイ後に `curl -sI` で確認する |
@@ -666,7 +666,7 @@ cd client && npm audit --package-lock-only
 |---|---|---|
 | Rails / Rack / nokogiri 等の既知脆弱性 | 中〜高（`image_processing`・`websocket-driver`・`activestorage`・`passenger` に Critical） | #166 で 5 gem を更新し、残りは `.bundler-audit.yml` に見送り理由付きで記録（`bundler-audit` は 0 件）。Rails 8.1.4.1 以上への追随と Critical 4 gem は `FIX-*` として起票する |
 | `client/` の依存 | 中 | #165 で React 18 / webpack 5.113 へ更新し、`npm audit` の high / critical は 0 件 |
-| CSP は Report-Only（強制していない） | 中（XSS の影響範囲を広げる） | #191 で Report-Only を導入。強制は nonce 化（Haml の `:javascript` と `onclick=` の整理）が前提で、#191 の残件（9.8） |
+| CSP は Report-Only（強制していない） | 中（XSS の影響範囲を広げる） | #191 で Report-Only を導入、#202 で nonce 化と `unsafe-eval` の削除まで完了（9.8）。強制化はランディングページのインライン script の外部ファイル化が前提 |
 | `X-Powered-By: Phusion Passenger` | 低（構成の開示） | #191 で Caddy が削除（本番ヘッダで確認済み、9.8） |
 | `person.rb:185` などの文字列 SQL 組み立て | 低（現状は安全だが壊れやすい） | #166 |
 | 管理画面 CMS コンテンツの `html_safe`（`custom_head_script` 等） | 低（管理者が HTML を書ける仕様） | 現状維持。管理者アカウントの運用で抑える |
@@ -954,7 +954,7 @@ script をバンドルへ出す（または別ファイル化する）必要が�
   描画できる）。→ 常に渡すようにした（PayPal だけのときの Stripe のページも
   同じ理由で 500 だったので合わせて直した）。
 
-##### 次にやること
+##### 次にやること（第 2 段階の終わり時点。→ 第 3 段階で全部済み）
 
 1. `style="…"` 96 箇所を CSS クラスへ移す（`style-src` の `unsafe-inline` を
    外すため。nonce は要素の style 属性を許可できない）。
@@ -966,6 +966,171 @@ script をバンドルへ出す（または別ファイル化する）必要が�
 4. ランディングページのインライン script をバンドルへ出す。
 5. 残りが 0 になったら 1 週間 Report-Only で `[csp]` が 0 件であることを確認し、
    `config.content_security_policy_report_only = false` にする。
+
+#### nonce 化の第 3 段階（最終。Issue #202、実装済み）
+
+- 実施日: 2026-12-13
+- 範囲: 残りの `:javascript`・属性ハンドラ・`style` 属性の整理と、`unsafe-eval`
+  の可否判定。**ポリシーは Report-Only のまま**（強制化はしない。下の「強制化に
+  進むか」）。
+
+棚卸し（`ruby script/csp_inventory.rb`。同じ版を着手時 `e34a26eb`（クリーンな
+ツリー）と完了時に当てて測り直した）:
+
+| 対象 | 着手時（第 2 段階の完了時） | 完了時 | 差 |
+|---|---:|---:|---:|
+| Haml の `:javascript` | 7 箇所 / 7 ファイル | 4 箇所 / 4 ファイル | −3 |
+| 属性ハンドラ（`onclick=` 等） | 3 箇所 / 3 ファイル | 3 箇所 / 3 ファイル | 0 |
+| style 属性 | 96 箇所（`style="` 73 / `style:` 23） | 15 箇所（`style="` 6 / `style:` 9） | −81 |
+| ビュー直書きの `<script>` | 8 箇所 / 5 ファイル | 8 箇所 / 5 ファイル | 0 |
+
+##### 変換したもの
+
+| ファイル | 変更 | 検証 |
+|---|---|---|
+| `transactions/new.haml` | `:javascript` → `javascript_tag(nonce: true)` + `:plain`。Issue #206 で画面の 500 が直ったので描画できるようになった | `csp_nonce_pages_spec.rb`「取引の開始（transactions/new）」 |
+| `confirm_conversations/confirm.haml` | 同上。**描画は未検証**（この環境の community では `paid` 状態の取引を作れず `in_valid_pre_state?` が常に false で 302 になる）。変換は 1 行の置換で、出力の差は `nonce` 属性の有無だけ | 未検証（下の「検証」） |
+| `admin/community_listings/_table.haml` | 同上。`settings/listings` から render されるので**描画経路がある**（第 2 段階の表で「無い」と書いていたのは誤り。修正） | `csp_nonce_pages_spec.rb`「自分の出品（settings/listings）」 |
+| `landing_page/_icon.erb` | `style="fill:#XXX;"` 等 **67 箇所**を SVG の提示属性へ（`fill="#XXX"`・`opacity="0.1"`・`enable-background="new 0 0 W H"`） | 全 667 アイコンのブランチを、変換前後で「`style` を属性に落とした文字列」として比較して**完全一致**（下記） |
+| `admin2/payment_system/country_currencies/index.haml` | `style: "display: none"` 4 箇所 → 条件付き `d-none` クラス（`admin2/mytheme.scss` の Bootstrap ユーティリティ） | `admin2` の決済画面の spec（`csp_nonce_pages_spec.rb`）と、コンパイル済み CSS で `.d-none` が `.btn{display:inline-block}` より後に出ることを確認 |
+| `admin2/payment_system/stripe/_form_stripe.haml`・`paypal/_form_paypal.haml` | `style: "border-radius: 4px 0 0 4px"` 6 箇所 → `.admin2-field-attached-left`（`admin2/custom.scss` に追加。値は同じ） | 同 spec + コンパイル済み `admin2/admin.css` に規則が出ることを確認 |
+| `listings/show.haml` | 画像プレースホルダの 7 宣言 → `.raku-listing-hero__image-placeholder`（`components/_listing_detail.scss` に新規。値は同じ）。出品者カードの 4 宣言 → `.raku-seller-card--stacked` | 同 spec の `/ja/listings/:id` + コンパイル済み `application.css` で、`.raku-seller-card--stacked` が `.raku-seller-card` の**直後**に出ること（特異性が同じで後勝ち）を確認 |
+| `listing_conversations/initiate.haml`・`_stripe_payment.haml` | `style: "display: none"` → `partials/_paypal.scss` の `.paypal-button-loading-img { display: none }`。jQuery の `.show()` はインライン style を書くのでこの規則に勝ち、今までどおり切り替わる | `payment_settings_flow_spec.rb`・`transactions_free_flows_spec.rb` と、コンパイル済み CSS の規則の存在 |
+
+`_icon.erb` の見た目が変わらない根拠:
+
+- 変換は値の**移動**で、`style="fill:#A75436;"` → `fill="#A75436"` のように
+  プロパティ名をそのまま SVG の提示属性名にした（`fill`・`opacity`・
+  `enable-background` はいずれも SVG 1.1 の提示属性）。値の文字列は変えていない。
+- 全 667 アイコンのブランチで、変換前の `style="..."` を `名前="値"` に
+  置き換えた文字列と変換後の文字列が**完全に一致**することを確認した（同位置・
+  同順）。
+- `style` 属性と `class` 属性を同時に持つタグはこのファイルに **0 個**。
+  変換したタグに CSS 規則は当たっていない（インライン style と提示属性の差は
+  特異性だけだが、競合する規則が無いので差が出ない）。
+- `enable-background` はブラウザが実装しておらず描画に影響しないが、値の意味を
+  変えないため提示属性として残した。
+
+##### 残したものと理由
+
+| 対象 | 箇所 | 理由 |
+|---|---:|---|
+| `landing_page/_categories.erb`・`_info.erb`・`_listings.erb`・`_locations.haml` のセクション背景 | 7（`style` 属性） | 値が**管理画面の入力**（セクションの背景画像 URL・背景色）から組み立てられる動的なもの（`bg_styles[:background_image_style]` 等）。静的クラスでは表せず、代替は JS で `el.style` を書く（CSSOM）しかない。この画面は nonce を焼き込めないキャッシュ対象なので、JS 側の経路を作るまではインラインに残す |
+| `homepage/_persona_card.haml` の `--tone` | 1（`style` 属性） | ペルソナごとの色を CSS 変数で渡している。値が動的なのでクラスにできない |
+| `transaction_mailer/*`・`person_mailer/*` の `style` | 6（Haml の `style:`） | メール本文の HTML。このオリジンが返す文書ではなく CSP の対象外（メールクライアントが処理する） |
+| `admin/community_transactions/_table.haml` | 1（`:javascript`） | どこからも render されておらず描画経路が無い（削除候補） |
+| `homepage/_custom_filters.haml`・`_price_filter.haml` | 2（`:javascript`） | `homepage/_filters.haml` からのみ render されるが、`_filters.haml` 自体がどこからも render されていない（Issue #108 のトップページ改修で外れた。削除候補） |
+| `homepage/_location_bar.haml` | 1（`:javascript`） | 参照が無く描画経路が無い（同上） |
+| `listings/form/_destination.haml`・`_location.haml` | 2（属性ハンドラ） | 参照が無く描画経路が無い（削除候補） |
+| `landing_page/landing_page.erb` の `onload` | 1（属性ハンドラ） | ランディングページは nonce を出さない（キャッシュ）ので、ここを変換しても強制化後の安全性は変わらない。同じ画面のインライン script 5 つを外部ファイル化するときに一緒に扱う |
+| `layouts/mercury.html.erb` | 1（生 `<script>`） | 廃止した WYSIWYG（Mercury）のレイアウト。`/editor/*` が 404 で描画を再現できない（Issue #197） |
+| `analytics/_customer_analytics_ga.haml` | 1（生 `<script>`） | `src` 付きの外部 script。nonce は不要（外部オリジンの許可は `script-src` 側の話） |
+
+`style` 属性の残り 15 箇所の内訳は、上の表の 7 + 1 + 6 + `persona_card` の 1。
+
+##### `unsafe-eval` を外した根拠
+
+本番 `rakuichi-rakumon.jp` の `/ja/` が読み込む 4 本のバンドル（`application`
+1,342,798 B・`webpack_bundles` 2,205,439 B・`modernizr.min`・`i18n/ja`）を実際に
+取得して数えた（2026-12-13、`curl` の GET のみ）:
+
+| バンドル | `Function("return this")()` | `eval(` | `new Function(` |
+|---|---:|---:|---:|
+| `application-*.js`（Sprockets） | 1 | 0 | 0 |
+| `webpack_bundles-*.js` | 8 | 3 | 1 |
+| `modernizr.min-*.js` / `i18n/ja-*.js` | 0 | 0 | 0 |
+
+内訳と、**読み込み時に評価されるか**の判定:
+
+| 発生源 | 配信バンドル内の位置 | 読み込み時の評価 |
+|---|---|---|
+| core-js v2 の `__g`（`typeof window` の三項） | `webpack_bundles` L3（先頭から約 21.9 kB） | **されない**。ブラウザでは `window` で短絡 |
+| lodash の `root` ×4（`freeGlobal \|\| freeSelf \|\| Function(...)`） | 同 L3（約 148/157/163/650 kB） | **されない**。`typeof self === 'object'` で短絡 |
+| regenerator-runtime（`vendor/assets/javascripts/regenerator-runtime/runtime.js:729`） | `application`（約 22.7 kB）と `webpack_bundles` L3（約 512/518 kB） | **されない**。`(function(){ return this })()` が sloppy のグローバルを返す |
+| webpack の `__webpack_require__.g` | `webpack_bundles` L8（約 754 kB） | `globalThis` があれば即 return。無いブラウザでは `new Function(...)` が CSP にブロックされるが **`try/catch` が受けて `window` を返す** |
+| Google Closure Library の `eval` ×3（`goog.loadModuleFromSource_`・`goog.globalEval`） | `webpack_bundles` L3（約 532–538 kB） | **されない**。Closure の debug loader 専用で、このアプリの経路では呼ばれない |
+
+判定: **外せる**。`webpack` / `babel` の設定を変えても `Function("return this")()`
+は消えない（`lodash` と `regenerator-runtime` は依存として残る）が、どれも
+読み込み時には評価されないので、`unsafe-eval` を外しても初期化は止まらない。
+**Report-Only なので外しても画面は壊れない**（ブロックしない）。そこで先に外し、
+1 週間の `[csp]` で `unsafe-eval` 由来の違反が出ないことを確かめてから強制化する。
+違反が出たら `policy.script_src` に `:unsafe_eval` を戻す 1 行で切り戻せる。
+
+##### ポリシーの差分
+
+| ディレクティブ | 変更前 | 変更後 | 理由 |
+|---|---|---|---|
+| `script-src` | `'self' 'unsafe-inline' 'unsafe-eval'` + `'nonce-…'` | `'self' 'unsafe-inline'` + `'nonce-…'` | `unsafe-eval` を外した（上の実測） |
+| `style-src` | `'self' 'unsafe-inline'` | 同じ | 外せない（残した 15 箇所のうち 8 箇所が nonce を焼き込めない画面の動的な値。加えて `_icon.erb` の SVG 8 つが `<style>` 要素を持ち、`custom_css_script` も `<style>` を出す） |
+| `script-src` の `'unsafe-inline'` | 残す | 残す | ランディングページ（キャッシュで nonce なし。生の `<script>` 5 つ + `onload`）と、管理画面のカスタムスクリプト（`custom_head_script`・`custom_body_script`。管理者が任意の JS を書ける仕様） |
+| Report-Only | `true` | `true` | 強制化はしない（下） |
+
+`script-src` に nonce が入っているので、CSP3 では nonce の無いインライン script は
+**すでに**違反として報告される。ランディングページだけは nonce を出さないので、
+`'unsafe-inline'` が効いて報告もされない。
+
+##### 検証
+
+実行したもの:
+
+| コマンド | 結果 |
+|---|---|
+| `ruby script/csp_inventory.rb`（着手時 / 完了時） | 上の棚卸し表 |
+| `rspec spec/requests/csp_nonce_spec.rb`・`csp_nonce_landing_page_spec.rb` | 7 例 0 失敗（ヘッダから `unsafe-eval` が消えたことを含む） |
+| `rspec spec/requests/csp_nonce_pages_spec.rb` | **51 例 0 失敗**（追加した「取引の開始（transactions/new）」「自分の出品（settings/listings）」を含む） |
+| `rspec spec/requests/content_security_policy_spec.rb` | 6 例 0 失敗 |
+| `rspec spec/requests/transactions_new_spec.rb`・`transactions_free_flows_spec.rb` | 18 例 0 失敗 |
+| `rspec spec/requests/landing_pages_spec.rb`・`mypage_listing_tabs_spec.rb`・`listing_stats_spec.rb`・`listing_testimonials_spec.rb` | 40 例 0 失敗 |
+| `rspec spec/requests/payment_settings_flow_spec.rb`・`admin2_settings_pages_spec.rb`・`admin2_payment_monthly_plans_spec.rb` | 41 例 0 失敗 |
+| `rspec spec/requests/listing_comments_spec.rb`・`card_likes_spec.rb`・`legacy_surfaces_spec.rb`・`feedback_form_spec.rb` | 16 例 0 失敗 |
+| 変換後の CSS のコンパイル（`Rails.application.assets` 経由で `application.css`・`admin2/admin.css`） | `.raku-seller-card--stacked`・`.raku-listing-hero__image-placeholder`・`.paypal-button-loading-img{display:none}`・`.admin2-field-attached-left` が出る。`.d-none` は `.btn` より後 |
+| `_icon.erb` の 667 アイコンのブランチ比較 | 変換前後で一致 |
+
+実行していないもの（この環境ではできない）:
+
+- 実ブラウザでの描画比較（`client/node_modules` が無く、webpack の成果物を作れない。
+  仕様どおり `app/assets/webpack` と `node_modules/codemirror`・
+  `app/assets/javascripts/i18n` には gitignore 済みの stub を置いて spec を通した。
+  **stub はコミットしていない**）。
+- `confirm_conversations/confirm` の描画。
+- 本番への反映後のヘッダ確認（`curl -sI`）。デプロイはしていない。
+
+##### 強制化に進むか
+
+**この Issue では進めない**（`content_security_policy_report_only = false` に
+しない）。根拠:
+
+1. **`unsafe-inline` が 2 つとも残るので、強制しても利得が限定的。**
+   `script-src 'unsafe-inline'` がランディングページ（キャッシュで nonce なし）と
+   管理画面のカスタムスクリプトのために必要で、これは「nonce が無くてもインライン
+   script が動く画面が存在する」ことを意味する。`style-src 'unsafe-inline'` も
+   同じ。強制で増える保護は「外部オリジンの script を読み込ませない」程度で、
+   注入されたインライン script の実行は止まらない。
+2. **利得のある部分（nonce 付きのページの `script-src`）は、nonce の追加だけで
+   すでに効いている。** CSP3 では nonce が 1 つでも入ると `'unsafe-inline'` は
+   無視されるので、nonce を出すページでは nonce 無しのインライン script は
+   **Report-Only でも実行がブロックされるわけではないが、違反として記録される**。
+   実際に `csp_nonce_pages_spec.rb` は 51 例で「実行されるインライン script は
+   すべてヘッダの nonce と一致する」ことを固定している。強制化で上乗せされるのは
+   この 51 例が扱うページの遮断だけで、`unsafe-eval` を外した今も `eval` 系の
+   インジェクションは防げない。
+3. **観測がまだ 1 度もできていない。** 緩和を減らしたポリシー（`unsafe-eval` 抜き）
+   はまだ本番に配っていない。0 件という過去の数字は「すべて許可していた」時の
+   ものなので根拠にならない。
+
+強制化に進む条件（次にやること）:
+
+1. この変更をデプロイし、1 週間 `[csp]` を観測する。`violated_directive` が
+   `script-src`（`unsafe-eval` 由来）で 0 件、`style-src` がランディングページ以外で
+   0 件であることを確認する。
+2. ランディングページのインライン script 5 つと `onload` を外部ファイル化する
+   （または client バンドルへ出す）。これが `'unsafe-inline'` を外す最後の壁。
+3. 管理画面のカスタムスクリプト（`custom_head_script`）の扱いを決める。任意の
+   インライン JS を許す仕様を続けるなら、`script-src 'unsafe-inline'` は
+   ページごとには外せない（`custom_script_enabled?` を切る運用にするか、
+   許可するオリジンを絞る）。
+4. 1〜3 が済んだら `config.content_security_policy_report_only = false` にする。
 
 ---
 
