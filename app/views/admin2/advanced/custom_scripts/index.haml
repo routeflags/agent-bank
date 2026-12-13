@@ -47,18 +47,19 @@
 
 - if custom_script_enabled? && !Rails.env.test?
   - content_for :extra_javascript do
-    :javascript
-      $("textarea.javascript").each(function() {
-        CodeMirror.fromTextArea($(this).get(0), {
-          lineNumbers: true,
-          lineWrapping: true,
-          mode: 'htmlmixed'
+    = javascript_tag(nonce: true) do
+      :plain
+        $("textarea.javascript").each(function() {
+          CodeMirror.fromTextArea($(this).get(0), {
+            lineNumbers: true,
+            lineWrapping: true,
+            mode: 'htmlmixed'
+          });
         });
-      });
-      $("textarea.css").each(function() {
-        CodeMirror.fromTextArea($(this).get(0), {
-          lineNumbers: true,
-          lineWrapping: true,
-          mode: "text/css"
+        $("textarea.css").each(function() {
+          CodeMirror.fromTextArea($(this).get(0), {
+            lineNumbers: true,
+            lineWrapping: true,
+            mode: "text/css"
+          });
         });
-      });

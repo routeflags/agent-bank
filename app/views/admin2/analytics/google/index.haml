@@ -21,12 +21,13 @@
     %section.content-card-terminal
       = render 'admin2/submit_button', caption: t('admin2.save_changes')
 
-:javascript
-  $(document).ready(function() {
-    add_validator_methods();
-    $("form").validate({
-      errorPlacement: function(error, element) {
-        error.appendTo(element.parents('.form-group')).addClass('form-text');
-      }
+= javascript_tag(nonce: true) do
+  :plain
+    $(document).ready(function() {
+      add_validator_methods();
+      $("form").validate({
+        errorPlacement: function(error, element) {
+          error.appendTo(element.parents('.form-group')).addClass('form-text');
+        }
+      });
     });
-  });

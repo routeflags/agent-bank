@@ -1,7 +1,8 @@
 - content_for :extra_javascript do
-  :javascript
-    initIntercom();
-    ST.initializeNewPaypalAccountHandler('ask_paypal_permissions', "#{order_permission_action}", '.js-paypal-redirect-order-permission');
+  = javascript_tag(nonce: true) do
+    :plain
+      initIntercom();
+      ST.initializeNewPaypalAccountHandler('ask_paypal_permissions', "#{order_permission_action}", '.js-paypal-redirect-order-permission');
 
 - content_for :title do
   = t('admin2.sidebar.payment_system.paypal')

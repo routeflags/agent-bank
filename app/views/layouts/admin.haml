@@ -36,6 +36,21 @@
             translate_validation_messages("#{I18n.locale}");
         });
 
+    -# Issue #202: `onclick=` 属性の代わりに data 属性 + 委譲リスナで処理する
+    -# （`data-intercom-tour` を持つ要素のクリックで Intercom のツアーを開始）。
+    = javascript_tag(nonce: true) do
+      :plain
+        document.addEventListener('click', function(event) {
+          var target = event.target;
+          if (!target || typeof target.closest !== 'function') { return; }
+          var link = target.closest('[data-intercom-tour]');
+          if (!link) { return; }
+          event.preventDefault();
+          if (typeof Intercom === 'function') {
+            Intercom('startTour', Number(link.getAttribute('data-intercom-tour')));
+          }
+        });
+
     - if logged_in? && @display_expiration_notice
       = render 'admin2/expired_popup_admin'
 

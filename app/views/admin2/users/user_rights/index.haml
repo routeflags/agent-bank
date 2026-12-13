@@ -38,7 +38,8 @@
     %section.content-card-terminal.remove-from-mercury
       = render 'admin2/submit_button', caption: t('admin2.save_changes')
 
-:javascript
+= javascript_tag(nonce: true) do
+  :plain
     $(window).on('mercury:ready', function() {
       $('.remove-from-mercury').hide();
     })

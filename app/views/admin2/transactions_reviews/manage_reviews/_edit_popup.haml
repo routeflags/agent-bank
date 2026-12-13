@@ -19,5 +19,6 @@
           = link_to t('admin2.manage_reviews.cancel'), '#', class: %i[cancel-modal], 'data-dismiss': :modal
           = button_tag t('admin2.manage_reviews.save'), class: %i[btn btn-primary]
 
-:javascript
-  $('#update_admin_review').validate();
+= javascript_tag(nonce: true) do
+  :plain
+    $('#update_admin_review').validate();

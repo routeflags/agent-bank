@@ -23,7 +23,8 @@
     %section.content-card-terminal
       = render 'admin2/submit_button', caption: t('admin2.save_changes')
 
-:javascript
-  $(function() {
-    validateTransactionSize();
-  });
+= javascript_tag(nonce: true) do
+  :plain
+    $(function() {
+      validateTransactionSize();
+    });

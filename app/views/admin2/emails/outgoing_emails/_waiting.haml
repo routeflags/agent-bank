@@ -1,7 +1,8 @@
 .form-group#email-spinner
   = render 'spinner'
 
-:javascript
+= javascript_tag(nonce: true) do
+  :plain
     $(document).ready(function() {
       var interval = 1000,
           count = 0;

@@ -88,18 +88,19 @@
 
 = render 'admin2/listings/order_types/add_unit'
 
-:javascript
-  $(function() {
-    $('#unit-form').validate();
-    $("#new-unit-trigger").click(function(e){
-      $('#unit-form').find('input.form-control').val('');
-      $(".add-new-unit-content").show(200);
-      $("#new-unit-trigger").hide();
-      $(".remove-unit-content").hide();
+= javascript_tag(nonce: true) do
+  :plain
+    $(function() {
+      $('#unit-form').validate();
+      $("#new-unit-trigger").click(function(e){
+        $('#unit-form').find('input.form-control').val('');
+        $(".add-new-unit-content").show(200);
+        $("#new-unit-trigger").hide();
+        $(".remove-unit-content").hide();
+      });
+      $("#add-new-unit-cancel").click(function(){
+        $(".add-new-unit-content").hide();
+        $("#new-unit-trigger").show();
+      });
+      $('.remove-unit-content').hide();
     });
-    $("#add-new-unit-cancel").click(function(){
-      $(".add-new-unit-content").hide();
-      $("#new-unit-trigger").show();
-    });
-    $('.remove-unit-content').hide();
-  });

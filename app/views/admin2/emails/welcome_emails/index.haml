@@ -35,14 +35,15 @@
       = render 'admin2/submit_button_ghost', caption: t('admin2.welcome_email.send_to_yourself')
 
 - content_for :extra_javascript do
-  :javascript
-    $(window).on('mercury:ready', function() {
-      $('.remove-from-mercury').hide();
-    });
+  = javascript_tag(nonce: true) do
+    :plain
+      $(window).on('mercury:ready', function() {
+        $('.remove-from-mercury').hide();
+      });
 
-    $("#send-test-email").click(function(){
-      var form = $('form'), test_email = $('#test_email');
-      test_email.val('1');
-      form.submit();
-      return false;
-    });
+      $("#send-test-email").click(function(){
+        var form = $('form'), test_email = $('#test_email');
+        test_email.val('1');
+        form.submit();
+        return false;
+      });

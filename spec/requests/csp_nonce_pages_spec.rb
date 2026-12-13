@@ -171,4 +171,135 @@ describe "CSP nonce: 変換したページの描画（Issue #202）", type: :req
     end
   end
 
+  # --- 管理画面（admin2） ---
+  #
+  # `app/views/admin2/**` は画面数が多く、設定値で描画が変わる画面も多い。ここでは
+  # 変換した view を描く代表的な管理画面を実際に開いて、インライン script がすべて
+  # nonce 付きであることを確かめる。設定済みでしか出ない部分テンプレートは、
+  # 既存の admin2 spec（`spec/requests/admin2_*.rb`）が描画している。
+  #
+  # 次の画面は、この作業の前から描画できない（view ではなくコントローラ / データ側
+  # の問題）ため対象から外している。
+  # - `/ja/admin/general/privacy`・`/ja/admin/users/user-rights`:
+  #   `build_customization_with_defaults` が未定義で 500。
+  # - `/ja/admin/users/signup-and-login`: view が参照する `@community_customization`
+  #   をコントローラが設定しておらず 500。
+  # - `/ja/admin/advanced/custom-script`: エディタの script は
+  #   `custom_script_enabled? && !Rails.env.test?` なのでテストでは描画されない。
+  describe "管理画面（admin2）" do
+    ADMIN2_PAGES = {
+      "/ja/admin/general/essentials" => "基本設定",
+      "/ja/admin/general/domain" => "ドメイン（_step_0 / _step_1）",
+      "/ja/admin/design/top-bar" => "トップバー編集",
+      "/ja/admin/design/footer" => "フッター編集",
+      "/ja/admin/design/logos-and-color" => "ロゴと色",
+      "/ja/admin/listings/categories" => "カテゴリ（_links の data 化）",
+      "/ja/admin/listings/listing_fields" => "項目（_links の data 化）",
+      "/ja/admin/listings/order-types" => "注文タイプ（_links / _category_body）",
+      "/ja/admin/transactions-and-reviews/configure-transactions" => "取引の設定",
+      "/ja/admin/transactions-and-reviews/manage-reviews" => "レビュー管理",
+      "/ja/admin/emails/custom-outgoing-address" => "送信元アドレス",
+      "/ja/admin/emails/welcome-email" => "ウェルカムメール",
+      "/ja/admin/social-media/twitter" => "SNS（Twitter）",
+      "/ja/admin/seo/landing-page-meta-tags" => "ランディングページの meta",
+      "/ja/admin/seo/search-page-meta-tags" => "検索ページの meta",
+      "/ja/admin/seo/listing-pages-meta-tags" => "出品ページの meta",
+      "/ja/admin/seo/category-pages-meta-tags" => "カテゴリページの meta",
+      "/ja/admin/seo/profile-pages-meta-tags" => "プロフィールの meta",
+      "/ja/admin/analytics/google-analytics" => "Google Analytics",
+      "/ja/admin/advanced/delete-marketplace" => "マーケットプレイスの削除"
+    }.freeze
+
+    before(:all) do
+      DatabaseCleaner.start
+
+      @domain = "csp-nonce-admin2.custom.org"
+      @community = FactoryBot.create(:community, domain: @domain, use_domain: true,
+                                                 settings: { "locales" => ["ja"] })
+      @community.reload
+      @admin = FactoryBot.create(:person, username: "cspadmin2",
+                                          community_id: @community.id,
+                                          member_of: @community, member_is_admin: true)
+      FactoryBot.create(:category, community_id: @community.id)
+    end
+
+    after(:all) do
+      DatabaseCleaner.clean
+    end
+
+    ADMIN2_PAGES.each do |path, label|
+      it "#{label}（#{path}）" do
+        sign_in(@domain, @admin)
+        get "http://#{@domain}#{path}"
+        expect_nonce_on_inline_scripts(path)
+      end
+    end
+
+    it "ツアー開始は onclick ではなく data 属性 + 委譲リスナで行う" do
+      sign_in(@domain, @admin)
+      get "http://#{@domain}/ja/admin/listings/categories"
+      expect(response).to have_http_status(:ok)
+
+      expect(response.body).not_to match(/\son[a-z]+="/)
+      expect(response.body).to include('data-intercom-tour="215432"')
+      # 委譲リスナは管理画面のレイアウトに 1 箇所だけ置く。
+      expect(response.body.scan("data-intercom-tour]')").size).to eq(1)
+    end
+
+    # プラン期限切れの alert は、外部のプランサービスが「有効」かつ期限切れの
+    # 状態でしか描画されない（`ApplicationController#set_display_expiration_notice`）。
+    # その状態はテストで作れないため、部分テンプレート単体で構文と出力だけを確かめる
+    # （リクエストが無いので nonce は付かない）。
+    it "プラン期限切れの alert（_expired_popup_admin）が描画できる" do
+      html = ApplicationController.render(
+        partial: "admin2/expired_popup_admin",
+        assigns: { current_user: @admin, current_community: @community }
+      )
+
+      expect(html).to include("$('#expiredModal').modal({")
+      expect(html).to include("keyboard: false")
+    end
+  end
+
+  # --- 管理画面（admin2）: 決済 ---
+  #
+  # Stripe を設定した状態でないと `/admin/payment-system/*` は `/admin` へ
+  # リダイレクトする（それが既定の振る舞いで、
+  # `spec/requests/admin2_payment_search_spec.rb` がそれを見ている）。
+  describe "管理画面（admin2）: 決済" do
+    before(:all) do
+      DatabaseCleaner.start
+
+      @domain = "csp-nonce-admin2-pay.custom.org"
+      @community = FactoryBot.create(:community, domain: @domain, use_domain: true,
+                                                 settings: { "locales" => ["ja"] })
+      @community.reload
+      @admin = FactoryBot.create(:person, username: "cspadminpay",
+                                          community_id: @community.id,
+                                          member_of: @community, member_is_admin: true)
+      enable_stripe_for(@community)
+      # PayPal も provisioned にしておく（Stripe だけだと paypal の view が参照する
+      # `order_permission_action` が locals に無く 500 になる）。
+      FactoryBot.create(:payment_settings, community_id: @community.id,
+                                           payment_gateway: "paypal")
+    end
+
+    after(:all) do
+      DatabaseCleaner.clean
+    end
+
+    %w[
+      /ja/admin/payment-system/stripe
+      /ja/admin/payment-system/paypal
+      /ja/admin/payment-system/country-currency
+      /ja/admin/payment-system/minimum-listing-price
+      /ja/admin/emails/compose-email
+    ].each do |path|
+      it "#{path}" do
+        sign_in(@domain, @admin)
+        get "http://#{@domain}#{path}"
+        expect_nonce_on_inline_scripts(path)
+      end
+    end
+  end
 end

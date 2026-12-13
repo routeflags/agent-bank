@@ -17,17 +17,18 @@
     %section.content-card-terminal
       = render 'admin2/submit_button', caption: t('admin2.save_changes')
 
-:javascript
-  $(function(){
-    $("#colorpicker-slogan, #colorpicker-description").spectrum({
-        color: $(this).val(),
-        showInput: true,
-        preferredFormat: "hex",
-        showPalette: true,
-        showSelectionPalette: false,
-        chooseText: "#{t('admin2.chooseText')}",
-        cancelText: "#{t('admin2.cancelText')}",
-        palette: [["#FFF", "#000", "#FF4E36", "#15778E", "#ff5a5f"]]
+= javascript_tag(nonce: true) do
+  :plain
+    $(function(){
+      $("#colorpicker-slogan, #colorpicker-description").spectrum({
+          color: $(this).val(),
+          showInput: true,
+          preferredFormat: "hex",
+          showPalette: true,
+          showSelectionPalette: false,
+          chooseText: "#{t('admin2.chooseText')}",
+          cancelText: "#{t('admin2.cancelText')}",
+          palette: [["#FFF", "#000", "#FF4E36", "#15778E", "#ff5a5f"]]
+      });
+      $("#colorpicker-slogan, #colorpicker-description").show();
     });
-    $("#colorpicker-slogan, #colorpicker-description").show();
-  });

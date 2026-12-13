@@ -1,8 +1,9 @@
 - content_for :extra_javascript do
-  :javascript
-    reserveDomainForm({
-      reserved_domains: #{MarketplaceService::RESERVED_DOMAINS.to_json.html_safe}
-    });
+  = javascript_tag(nonce: true) do
+    :plain
+      reserveDomainForm({
+        reserved_domains: #{MarketplaceService::RESERVED_DOMAINS.to_json.html_safe}
+      });
 
 = form_for @presenter.community, { method: :patch, url: admin2_general_domain_path(@current_community), class: %i[content-card-section-form], id: :domain_change_submit_form } do |form|
 

@@ -1,6 +1,7 @@
 - content_for :extra_javascript do
-  :javascript
-    initIntercom();
+  = javascript_tag(nonce: true) do
+    :plain
+      initIntercom();
 
 - content_for :title do
   = t('admin2.sidebar.payment_system.country_currency')

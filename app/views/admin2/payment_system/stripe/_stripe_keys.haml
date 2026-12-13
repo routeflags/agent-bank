@@ -15,12 +15,13 @@
   %small#stripeSecretKey-help.form-text
     = t('admin2.stripe.how_to_get_secret_key', url: "#{APP_CONFIG.knowledge_base_url}/#heading=h.9ubaacl6lg9a").html_safe
 
-:javascript
-  $.validator.addMethod(
-    "regex",
-    function(value, element, regexp) {
-      var re = new RegExp(regexp);
-      return this.optional(element) || re.test(value);
-    }
-  );
-  $("#new_stripe_api_keys_form").validate();
+= javascript_tag(nonce: true) do
+  :plain
+    $.validator.addMethod(
+      "regex",
+      function(value, element, regexp) {
+        var re = new RegExp(regexp);
+        return this.optional(element) || re.test(value);
+      }
+    );
+    $("#new_stripe_api_keys_form").validate();

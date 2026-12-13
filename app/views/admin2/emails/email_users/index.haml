@@ -43,11 +43,12 @@
         = render 'admin2/submit_button_ghost', caption: t('admin2.email_users.send_to_yourself')
 
 - content_for :extra_javascript do
-  :javascript
-    validateCustomForm();
-    $("#send-test-email").click(function(){
-      var form = $('form'), test_email = $('#test_email');
-      test_email.val('1');
-      form.submit();
-      return false;
-    });
+  = javascript_tag(nonce: true) do
+    :plain
+      validateCustomForm();
+      $("#send-test-email").click(function(){
+        var form = $('form'), test_email = $('#test_email');
+        test_email.val('1');
+        form.submit();
+        return false;
+      });

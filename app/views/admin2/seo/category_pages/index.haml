@@ -22,5 +22,6 @@
       = render 'admin2/submit_button', caption: t('admin2.save_changes')
 
 - content_for :extra_javascript do
-  :javascript
-    validateCommunityEdit(#{@current_community.id});
+  = javascript_tag(nonce: true) do
+    :plain
+      validateCommunityEdit(#{@current_community.id});

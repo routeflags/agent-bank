@@ -19,5 +19,6 @@
       = render 'admin2/submit_button', caption: t('admin2.save_changes')
 
 - content_for :extra_javascript do
-  :javascript
-    admin2_social_media_form("#{@current_community.id}", "#{t('admin2.signup_login.invalid_twitter_handle')}", "#{t('admin2.signup_login.invalid_facebook_connect_id')}", "#{t('admin2.signup_login.invalid_facebook_connect_secret')}" );
+  = javascript_tag(nonce: true) do
+    :plain
+      admin2_social_media_form("#{@current_community.id}", "#{t('admin2.signup_login.invalid_twitter_handle')}", "#{t('admin2.signup_login.invalid_facebook_connect_id')}", "#{t('admin2.signup_login.invalid_facebook_connect_secret')}" );

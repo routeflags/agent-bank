@@ -37,7 +37,8 @@
 
   = render 'admin2/listings/listing_fields/field_categories', form: form, custom_field: custom_field
 
-:javascript
-  $(function() {
-    validateListingFields();
-  });
+= javascript_tag(nonce: true) do
+  :plain
+    $(function() {
+      validateListingFields();
+    });
