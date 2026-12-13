@@ -72,12 +72,13 @@
   - menu_locals.merge!({profile_path: profile_path, logout_path: logout_path}) if logged_in
   = render :partial => "layouts/header_menu", locals: menu_locals
 
-:javascript
-  (function() {
-    var menu = document.getElementById('header-menu-toggle-menu');
-    var btn = document.getElementById('topbar-menu-toggle');
-    if (!menu || !btn || !window.MutationObserver) { return; }
-    new MutationObserver(function() {
-      btn.setAttribute('aria-expanded', String(!menu.classList.contains('hidden')));
-    }).observe(menu, { attributes: true, attributeFilter: ['class'] });
-  })();
+= javascript_tag(nonce: true) do
+  :plain
+    (function() {
+      var menu = document.getElementById('header-menu-toggle-menu');
+      var btn = document.getElementById('topbar-menu-toggle');
+      if (!menu || !btn || !window.MutationObserver) { return; }
+      new MutationObserver(function() {
+        btn.setAttribute('aria-expanded', String(!menu.classList.contains('hidden')));
+      }).observe(menu, { attributes: true, attributeFilter: ['class'] });
+    })();

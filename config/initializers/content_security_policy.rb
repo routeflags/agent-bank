@@ -59,12 +59,43 @@
 # 未計測の画面（管理画面・デザイン編集・決済の途中・チャット）を壊す危険が
 # 残る。nonce 化を先に済ませてから切り替える。
 #
-# nonce 化の設計案（未実装）: `content_security_policy_nonce_generator` と
-# `content_security_policy_nonce_directives = %w[script-src]` を入れ、
-# `script-src` から `unsafe-inline` を外す。前提は (1) Haml の `:javascript` を
-# `javascript_tag(nonce: true)` へ置き換える、(2) `onclick=` を data 属性 +
-# イベント委譲へ置き換える、(3) 未計測の画面を Report-Only で一通り観測する。
-# 画面が壊れる危険があるので Issue #191 では行わない。
+# nonce 化の第 1 段階（Issue #202、実装済み）: `content_security_policy_nonce_generator`
+# と `nonce_directives = %w[script-src]` を入れ、`javascript_tag(nonce: true)` で
+# 出す inline script に nonce が付くようにした。`script-src` から `unsafe-inline`
+# はまだ外していない。ポリシーは Report-Only のまま。
+#
+# 注意（次の段階で必ず読むこと）: CSP3 では、ディレクティブに nonce が 1 つでも
+# 入ると、そのディレクティブの `'unsafe-inline'` は無視される。つまりこの
+# nonce の追加だけで、ブラウザから見た Report-Only は「nonce の無い inline
+# script と属性ハンドラを違反として報告する」状態になる（強制はしていないので
+# 画面は壊れない）。未変換の `:javascript` が残っているページでは `[csp]` の
+# 違反行が増える。これは想定内で、残りの作業量を測るためのシグナル。
+#
+# 次の段階（この Issue ではやらない）: 残件は 2026-12-13 の機械的な
+# 再計測（`ruby script/csp_inventory.rb`）で次のとおり。
+#   1. 残りの Haml `:javascript` を `javascript_tag(nonce: true)` + `:plain` へ
+#      置換する（着手時 99 箇所 / 79 ファイル。#191 のあとの初回棚卸しで
+#      数え直すこと）。
+#   2. `onclick=` などの属性ハンドラを data 属性 + 1 箇所のイベント委譲へ
+#      置き換える（`script-src-attr` を締めるため。nonce では属性は許可できない。
+#      着手時に 15 箇所 / 9 ファイル。#191 の「14 箇所」は
+#      `landing_page.erb` の `onload=` を 1 つ数え漏れていた）。
+#   3. `style="..."` を CSS クラスへ移す（`style-src` の `unsafe-inline` を外す
+#      ため。nonce は要素の style 属性を許可できない。着手時に 96 箇所。
+#      内訳は `style="` が 73、Haml の `style:` が 23）。
+#   4. 残りが 0 になったら、1 週間 Report-Only で `[csp]` が 0 件であることを
+#      確認してから `config.content_security_policy_report_only = false` にする。
+#
+# 棚卸しの取り方: `ruby script/csp_inventory.rb` が `app/views` を走査して
+# `:javascript` / 属性ハンドラ / style 属性 / 生の `<script>` の一覧を Markdown で
+# 出す。描画結果は `ruby script/csp_inventory.rb --html saved/*.html` で
+# 「nonce あり / なし」をページごとに数えられる。
+#
+# 切り戻し: この nonce の追加だけを戻すときは、下の
+# `content_security_policy_nonce_directives` の行をコメントアウトする（ヘッダから
+# `'nonce-...'` が消え、ブラウザは再び `'unsafe-inline'` を尊重する）。
+# 強制への切り替え（`content_security_policy_report_only = false`）は、上の 1〜4 が
+# 終わるまで行わない。
 Rails.application.configure do
   config.content_security_policy do |policy|
     policy.default_src :self
@@ -82,6 +113,14 @@ Rails.application.configure do
     policy.connect_src :self, :wss
     policy.report_uri  "/csp-report"
   end
+
+  # Issue #202（第 1 段階）: inline script 用の nonce を発行する。
+  # 生成器はリクエストごとの乱数（セッション ID を nonce に使わない）。
+  # 同じリクエスト内の `javascript_tag(nonce: true)` はメモ化された同じ値を使う。
+  config.content_security_policy_nonce_generator = ->(_request) { SecureRandom.base64(16) }
+  # nonce を付けるディレクティブ。`style-src` は style 属性に nonce が使えない
+  # ため入れない（→ 次の段階でクラス化して unsafe-inline を外す）。
+  config.content_security_policy_nonce_directives = %w[script-src]
 
   config.content_security_policy_report_only = true
 end

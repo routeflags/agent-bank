@@ -136,7 +136,8 @@ module ApplicationHelper
     }
 
     content_for :extra_javascript do
-      javascript_tag("$('#{target_id}').pageless(#{opts.to_json});")
+      # Issue #202: インライン script は nonce 付きで出す（CSP の nonce 化）。
+      javascript_tag("$('#{target_id}').pageless(#{opts.to_json});", nonce: true)
     end
   end
 
