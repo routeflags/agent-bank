@@ -108,5 +108,16 @@ describe "管理画面の設定ページ（Issue #206）", type: :request do
       expect(response).to have_http_status(:ok)
       expect(response.body).to include(I18n.t("admin2.stripe.configure_api_keys", locale: :ja))
     end
+
+    # PayPal / Stripe の両方が provisioned のとき。`PaypalController` の重複した
+    # `paypal_index` を削除したので、この組み合わせも固定しておく。
+    it "両方 provisioned でも PayPal の設定を描画する" do
+      FactoryBot.create(:payment_settings, community_id: @community.id,
+                                           api_verified: true,
+                                           payment_gateway: "paypal")
+
+      body = expect_page("/ja/admin/payment-system/paypal").body
+      expect(body).to include(I18n.t("admin2.paypal.account_settings", locale: :ja))
+    end
   end
 end

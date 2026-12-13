@@ -10,12 +10,9 @@ module Admin2::PaymentSystem
       payment_index
     end
 
-    def paypal_index
-      paypal_account = paypal_accounts_api.get(community_id: @current_community.id).data
-      { order_permission_action: account_create_admin2_payment_system_paypal_index_path,
-        paypal_account: paypal_account }
-    end
-
+    # `paypal_index`（`paypal_account` の取得）は `Payments` の実装を使う。
+    # ここにあった重複定義は `order_permission_action` を locals に戻すだけで、
+    # 今は `Payments#build_view_locals` が常に渡している（Issue #206）。
     def common_update
       message = update_payment_preferences
 
