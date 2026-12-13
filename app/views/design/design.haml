@@ -205,34 +205,35 @@
                 %a.design-sort-arrow.sub-arrow-down="↓"
 
       - content_for :extra_javascript do
-        :javascript
-          var fieldMap = $(".sortable-row").map(function(id, row) {
-            return {
-              id: $(row).attr("id"), // Id, that identifies the sortable row
-              element: $(row), // jQuery element of a sortable row
-              up: $(".arrow-up", row),
-              down: $(".arrow-down", row)
-            };
-          }).get();
+        = javascript_tag(nonce: true) do
+          :plain
+            var fieldMap = $(".sortable-row").map(function(id, row) {
+              return {
+                id: $(row).attr("id"), // Id, that identifies the sortable row
+                element: $(row), // jQuery element of a sortable row
+                up: $(".arrow-up", row),
+                down: $(".arrow-down", row)
+              };
+            }).get();
 
-          orderManager = window.ST.orderManager(fieldMap);
-          orderManager.order.changes().onValue(function(orderStatus) {
-            // Do something with the orderStatus
-          });
+            orderManager = window.ST.orderManager(fieldMap);
+            orderManager.order.changes().onValue(function(orderStatus) {
+              // Do something with the orderStatus
+            });
 
-          var subFieldMap = $(".sortable-sub-row").map(function(id, row) {
-            return {
-              id: $(row).attr("id"), // Id, that identifies the sortable row
-              element: $(row), // jQuery element of a sortable row
-              up: $(".sub-arrow-up", row),
-              down: $(".sub-arrow-down", row)
-            };
-          }).get();
+            var subFieldMap = $(".sortable-sub-row").map(function(id, row) {
+              return {
+                id: $(row).attr("id"), // Id, that identifies the sortable row
+                element: $(row), // jQuery element of a sortable row
+                up: $(".sub-arrow-up", row),
+                down: $(".sub-arrow-down", row)
+              };
+            }).get();
 
-          orderManager = window.ST.orderManager(subFieldMap);
-          orderManager.order.changes().onValue(function(orderStatus) {
-            // Do something with the orderStatus
-          });
+            orderManager = window.ST.orderManager(subFieldMap);
+            orderManager.order.changes().onValue(function(orderStatus) {
+              // Do something with the orderStatus
+            });
 
       .design-code
         %pre
@@ -254,20 +255,21 @@
                 %a.design-sort-arrow.arrow-down="↓"
 
             - content_for :extra_javascript do
-              :javascript
-                var fieldMap = $(".sortable-row").map(function(id, row) {
-                  return {
-                    id: $(row).attr("id"),
-                    element: $(row),
-                    up: $(".arrow-up", row),
-                    down: $(".arrow-down", row)
-                  };
-                }).get();
+              = javascript_tag(nonce: true) do
+                :plain
+                  var fieldMap = $(".sortable-row").map(function(id, row) {
+                    return {
+                      id: $(row).attr("id"),
+                      element: $(row),
+                      up: $(".arrow-up", row),
+                      down: $(".arrow-down", row)
+                    };
+                  }).get();
 
-                orderManager = window.ST.orderManager(fieldMap);
-                orderManager.order.changes().onValue(function(orderStatus) {
-                  // Do something with the orderStatus
-                });
+                  orderManager = window.ST.orderManager(fieldMap);
+                  orderManager.order.changes().onValue(function(orderStatus) {
+                    // Do something with the orderStatus
+                  });
 
   .design-section
 
@@ -278,24 +280,26 @@
       .design-example
         #design-range-slider.range-slider
           - content_for :extra_javascript do
-            :javascript
-              $("#design-range-slider").noUiSlider({
-                range: [0, 100]
-                ,start: [20, 80]
-                ,connect: true
-              });
+            = javascript_tag(nonce: true) do
+              :plain
+                $("#design-range-slider").noUiSlider({
+                  range: [0, 100]
+                  ,start: [20, 80]
+                  ,connect: true
+                });
 
       .design-code
         %pre
           :plain
             #design-range-slider.range-slider
               - content_for :extra_javascript do
-                :javascript
-                  $("#design-range-slider").noUiSlider({
-                    range: [0, 100]
-                    ,start: [20, 80]
-                    ,connect: true
-                  });
+                = javascript_tag(nonce: true) do
+                  :plain
+                    $("#design-range-slider").noUiSlider({
+                      range: [0, 100]
+                      ,start: [20, 80]
+                      ,connect: true
+                    });
 
   %h2.design-h2
     = "Responsive utilities"
@@ -593,30 +597,31 @@
         #design-thumbnail-stripe.thumbnail-stripe
 
     - content_for :extra_javascript do
-      :javascript
-        var stripe;
+      = javascript_tag(nonce: true) do
+        :plain
+          var stripe;
 
-        $("#design-thumbnail-stripe-next").click(function(e) {
-          e.preventDefault();
-          stripe.next();
-        });
+          $("#design-thumbnail-stripe-next").click(function(e) {
+            e.preventDefault();
+            stripe.next();
+          });
 
-        $("#design-thumbnail-stripe-prev").click(function(e) {
-          e.preventDefault();
-          stripe.prev();
-        });
+          $("#design-thumbnail-stripe-prev").click(function(e) {
+            e.preventDefault();
+            stripe.prev();
+          });
 
-        var elements = _.range(0, 10).map(function(i) {
-          var el = $("<div class='thumbnail-stripe-item'>" + i + "</div>");
-          el.click(function() {
-            stripe.show(i);
-          })
-          return el;
-        });
+          var elements = _.range(0, 10).map(function(i) {
+            var el = $("<div class='thumbnail-stripe-item'>" + i + "</div>");
+            el.click(function() {
+              stripe.show(i);
+            })
+            return el;
+          });
 
-        var stripe = ST.thumbnailStripe($("#design-thumbnail-stripe"), elements, {paddingAdjustment: 6});
+          var stripe = ST.thumbnailStripe($("#design-thumbnail-stripe"), elements, {paddingAdjustment: 6});
 
-        stripe.show(0);
+          stripe.show(0);
 
   .design-section
     %h3.design-h3
@@ -642,8 +647,9 @@
             .radio-button-label= t("conversations.accept.reject_request")
 
         - content_for :extra_javascript do
-          :javascript
-            ST.initializeRadioButtons({
-              buttons: [".js-accept-radio-button", ".js-reject-radio-button"],
-              input: ".js-radio-button-value",
-              callback: function(sel, el) { console.log(sel, el) } });
+          = javascript_tag(nonce: true) do
+            :plain
+              ST.initializeRadioButtons({
+                buttons: [".js-accept-radio-button", ".js-reject-radio-button"],
+                input: ".js-radio-button-value",
+                callback: function(sel, el) { console.log(sel, el) } });

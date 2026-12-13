@@ -107,10 +107,9 @@ describe "CSP nonce: 変換したページの描画（Issue #202）", type: :req
       expect_marker_script_nonce("window.ST.jsonTranslations", "/ja/admin")
     end
 
-    it "デザイン編集（design レイアウトの initialize_defaults スクリプト）" do
+    it "デザイン編集（design レイアウトと design.haml）" do
       get "http://#{@domain}/design"
-      expect(response).to have_http_status(:ok)
-      expect_marker_script_nonce("initialize_defaults", "/design")
+      expect_nonce_on_inline_scripts("/design")
     end
 
     it "設定画面（_markdown_help の lightbox スクリプト）" do
