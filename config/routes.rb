@@ -5,9 +5,39 @@ Rails.application.routes.draw do
   #
   # コントローラを通さない（認証・CSRF・コミュニティ解決・ロケール判定は
   # 不要で、通すと副作用の方が大きい）。1 行だけログに残して 204 を返す。
+  #
+  # 本文は誰でも送れるので、ログ行を偽造されないように改行・制御文字を潰し、
+  # 長さも切る。集計しやすいように `violated-directive` / `blocked-uri` /
+  # `document-uri` だけを取り出した `key=value` 形式で残す（JSON として
+  # 読めない本文は先頭 200 文字を `raw=` として残す）。
+  csp_report_line = lambda do |raw_body|
+    body = raw_body.to_s.dup.force_encoding(Encoding::UTF_8).scrub('')
+    report =
+      begin
+        parsed = JSON.parse(body)
+        parsed = parsed['csp-report'] || parsed if parsed.is_a?(Hash)
+        parsed.is_a?(Hash) ? parsed : {}
+      rescue JSON::ParserError, EncodingError, TypeError
+        {}
+      end
+
+    # 改行・制御文字は空白へ（1 行 1 レポートを守る）。
+    clean = ->(value) { value.to_s.gsub(/[[:cntrl:]]+/, ' ').strip[0, 300] }
+    directive = report['violated-directive']
+
+    # 想定外の形（Reporting API の配列や欠損）は値をでっち上げず raw に落とす。
+    if directive.is_a?(String) && directive.present?
+      %w[violated-directive blocked-uri document-uri]
+        .map { |key| "#{key.tr('-', '_')}=#{clean.call(report[key])}" }
+        .join(' ')
+    else
+      "raw=#{clean.call(body)[0, 200]}"
+    end
+  end
+
   post '/csp-report', to: proc { |env|
-    body = env['rack.input'].read
-    Rails.logger.info("[csp] #{body.to_s[0, 2000]}")
+    body = env['rack.input'].read(16_384).to_s
+    Rails.logger.info("[csp] #{csp_report_line.call(body)}")
     [204, { 'Content-Type' => 'text/plain' }, []]
   }
 

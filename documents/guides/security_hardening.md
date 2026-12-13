@@ -542,6 +542,7 @@ bundle exec rspec spec/requests/legacy_surfaces_spec.rb
 | Ruby 3.4.13（#164） | `.ruby-version` / `.circleci/config.yml` | 両方 3.4.13 で一致 |
 | fail2ban（#182）・ログ保持 6 か月（#184） | `ansible/roles/security` | IaC に存在（本番適用は #181 の収束）。本 Issue の検証対象外 |
 | Brakeman / bundler-audit / Dependabot の CI ゲート（#160） | `.circleci/config.yml` の `security` ジョブ（`bundler-audit check` / `brakeman`）と `.bundler-audit.yml` / `config/brakeman.ignore` / `.github/dependabot.yml`（週次） | 本番イメージで `bundler-audit check` → **0 件**、`brakeman -q -z` → **0 warnings**（23 件は理由付き ignore。うち実リスク由来の 15 件は #192 でコード修正して削除）。CircleCI の `security` ジョブは未実行（次回 CI で確認） |
+| CSP の配布（Report-Only、#191）と `X-Powered-By` の削除 | `config/initializers/content_security_policy.rb` / `config/routes.rb`（`/csp-report`）/ `Caddyfile` | 本番ヘッダに `content-security-policy-report-only` あり、`x-powered-by` なし（実測）。14 時間の違反レポートは **0 件**。強制は nonce 化待ち（9.8） |
 
 #### 本番の応答ヘッダ（`curl -sD -` の実測）
 
@@ -553,8 +554,9 @@ bundle exec rspec spec/requests/legacy_surfaces_spec.rb
 | `x-content-type-options` | `nosniff` | OK |
 | `referrer-policy` | `strict-origin-when-cross-origin` | OK |
 | `x-permitted-cross-domain-policies` | `none` | OK |
-| `content-security-policy` | **無し** | 未対応（9.5） |
-| `x-powered-by` | `Phusion Passenger(R) 6.0.27` | バージョン開示（軽微、9.5） |
+| `content-security-policy-report-only` | `default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' wss:; report-uri /csp-report` | OK（Report-Only。#191、9.8） |
+| `content-security-policy` | **無し** | Report-Only のため意図的に出さない（9.8） |
+| `x-powered-by` | **無し** | OK（Caddyfile の `-X-Powered-By` で削除。#191） |
 
 ### 9.2 静的解析の実施記録
 
@@ -663,8 +665,8 @@ cd client && npm audit --package-lock-only
 |---|---|---|
 | Rails / Rack / nokogiri 等の既知脆弱性 | 中〜高（`image_processing`・`websocket-driver`・`activestorage`・`passenger` に Critical） | #166 で 5 gem を更新し、残りは `.bundler-audit.yml` に見送り理由付きで記録（`bundler-audit` は 0 件）。Rails 8.1.4.1 以上への追随と Critical 4 gem は `FIX-*` として起票する |
 | `client/` の依存 | 中 | #165 で React 18 / webpack 5.113 へ更新し、`npm audit` の high / critical は 0 件 |
-| CSP 未設定 | 中（XSS の影響範囲を広げる） | 新規 Issue を提案（nonce 付き CSP は Sprockets と inline script の整理が前提） |
-| `X-Powered-By: Phusion Passenger` | 低（構成の開示） | 新規 Issue を提案 |
+| CSP は Report-Only（強制していない） | 中（XSS の影響範囲を広げる） | #191 で Report-Only を導入。強制は nonce 化（Haml の `:javascript` と `onclick=` の整理）が前提で、#191 の残件（9.8） |
+| `X-Powered-By: Phusion Passenger` | 低（構成の開示） | #191 で Caddy が削除（本番ヘッダで確認済み、9.8） |
 | `person.rb:185` などの文字列 SQL 組み立て | 低（現状は安全だが壊れやすい） | #166 |
 | 管理画面 CMS コンテンツの `html_safe`（`custom_head_script` 等） | 低（管理者が HTML を書ける仕様） | 現状維持。管理者アカウントの運用で抑える |
 | 外部委託のペネトレーションテストは未実施 | — | 要件は「脆弱性診断**または**ペネトレーションテスト」。自社の静的解析 + ZAP baseline で当面運用（9.7） |
@@ -712,6 +714,98 @@ cd client && npm audit --package-lock-only
   4. 指摘事項は GitHub Issue に起票し、この節の表に「起票先」「対応状況」を追記する。
 - **未実施**: 外部委託のペネトレーションテスト、ログイン後の認可テスト（IDOR の
   全面確認）。必要になった時点で対象と期間を決めて発注する。
+
+### 9.8 CSP を Report-Only で回した実測（Issue #191）
+
+- 実施日: 2026-12-13
+- 対象: 本番 `rakuichi-rakumon.jp`（`153.126.189.79` の `/opt/agent-bank`）と
+  その配信バンドル
+- 方法: 本番は**読み取りのみ**（Caddy と Rails のログ、`curl` の GET とヘッダ確認、
+  配信 JS の取得）。本番の設定変更・デプロイはしていない
+
+#### 違反の実測（ディレクティブ別）
+
+| ディレクティブ | 違反件数 | 何がブロックされたか |
+|---|---|---|
+| `script-src` | 0 | — |
+| `style-src` | 0 | — |
+| `img-src` | 0 | — |
+| `connect-src` / その他 | 0 | — |
+
+観測ウィンドウは Caddy のアクセスログ 14 時間（2026-12-12T18:09Z–2026-12-13T07:52Z、
+約 550 リクエスト、うちブラウザ UA 264 件）、Rails 側は同じ期間の `[csp]` 行で、
+**合計 0 件**。`/csp-report` 宛の POST も、下の疎通確認を除いて 0 件だった。
+
+0 件は「違反が無い」ではなく、**必要なものをすべて許可している**ため。実際に
+例外として `unsafe-inline` / `unsafe-eval` が効いているので、この数字だけでは
+緩和を外せるかは決まらない。そこで受け口が生きているかを確かめ（下）、締め直しは
+**ログではなくコードとバンドルの棚卸し**を根拠に決めた。
+
+受け口の疎通（本番、読み取りの範囲で 1 件だけダミー送信）:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' -X POST https://rakuichi-rakumon.jp/csp-report \
+  -H 'Content-Type: application/csp-report' \
+  --data '{"csp-report":{"violated-directive":"pipeline-check","blocked-uri":"delta-csp-pipeline-check"}}'
+# => 204
+# web のログ: [csp] {"csp-report":{"violated-directive":"pipeline-check",...}}
+```
+
+レポート経路（ブラウザ → Caddy → Rails の proc → ログ）は生きている。
+
+#### 緩和ごとの棚卸し（外すと壊れるか）
+
+`curl` で取得した 4 ページ（`/ja/`、`/ja/browse`、`/ja/listings/27`、`/ja/login`）の
+HTML と、そこで読み込まれる配信バンドル 9 本を対象にした。
+
+| 緩和 | 実測した事実 | 判定 |
+|---|---|---|
+| `script-src 'unsafe-eval'` | 配信 JS の `Function("return this")()` が計 10 箇所以上（lodash / core-js / html5shiv / closure の `eval`、webpack の jsonp 用 `Function`）。いずれも読み込み時に走る | **外せない**。外すと EvalError で初期化が止まる |
+| `script-src 'unsafe-inline'` | 実行される inline `<script>` は 1 ページ 11–14 個。全部 Haml の `:javascript` フィルタ（生の `<script>`）由来で、`javascript_tag` は 0 箇所。加えて `onclick=` / `onchange=` 等の属性ハンドラが `app/views` に 14 箇所（計測 4 ページで 7 個が描画される） | **外せない**（nonce 化の前提が未整備、下記） |
+| `style-src 'unsafe-inline'` | テンプレートの `style="..."` が `app/views` に 73 箇所（ランディングページの背景画像・アバター等）。計測 4 ページの HTML には `style=` は 0 個だったが、他の画面で使う | **外せない**（nonce では属性を許可できない） |
+| `img-src https:` | 計測 4 ページの `<img>` はすべて自ホスト（`/assets/`・`/system/images/`）。外部画像は見つからない | **絞れるが今回は絞らない**。ランディングページの画像 URL は管理画面の入力（外部 URL 可）由来 |
+| `connect-src wss:` | Action Cable の接続先は自ホストだが、`'self'` が WebSocket のスキームまで一致する保証がブラウザ依存 | **残す** |
+
+#### ポリシーの変更（この Issue の残り）
+
+| ディレクティブ | 変更前 | 変更後 | 理由 |
+|---|---|---|---|
+| `form-action` | （無し） | `'self'` | 外部フォームへの POST を止める。テンプレートに外部 `action` は 0 箇所。Report-Only なので見落としても壊れない |
+| `script-src` / `style-src` / `img-src` / `connect-src` | 緩和 3 種 | 同じ | 上表のとおり外すと壊れる |
+| Report-Only | `true` | `true` | 強制へは**切り替えない**（下） |
+
+違反ログの形も、集計できるように `[csp] violated_directive=… blocked_uri=…
+document_uri=…` の 1 行に変えた。値の改行・制御文字は空白に潰すので、改行を
+混ぜたログ行の偽造はできない。本文は 16 KiB で読み切る（それを超える分は
+捨てる）。
+
+#### 強制に切り替えない理由
+
+1. `unsafe-inline` が残る限り、強制しても**注入されたインライン script は実行でき**、
+   `img-src https:` 経由の持ち出しも止まらない。強制で増える保護は「外部オリジン
+   の script を読み込ませない」程度。
+2. 実測できたのは未ログインの 4 ページだけ。管理画面（`/ja/admin` は Basic 認証
+   で 401）、デザイン編集、決済の途中、チャットは**未計測**で、壊れるかどうか
+   分からない。
+3. 0 件という数字は「このポリシーで違反が無い」ことしか示さない。緩和を外した
+   状態の違反は測っていない（本番のポリシーを変えずに測る方法が無い）。
+
+#### nonce 化の設計案（未実装）
+
+強制へ進む前提として、次の 3 つを 1 つの Issue にまとめる。
+
+1. `config.content_security_policy_nonce_generator` と
+   `content_security_policy_nonce_directives = %w[script-src]` を入れ、
+   `script-src` から `unsafe-inline` を外す。
+2. 実行される inline script を nonce 付きに置き換える。対象は Haml の
+   `:javascript`（`app/views/**/*.haml`）で、`javascript_tag` ではないため
+   `content_security_policy_nonce_auto` では拾えない。
+3. `onclick=` などの属性ハンドラ 14 箇所を data 属性 + イベント委譲へ置き換える
+   （`script-src-attr` を絞るため）。
+
+そのうえで、切り替えは 2 段階にする（まず `unsafe-inline` を外した Report-Only で
+1 週間観測し、違反 0 を確認してから `config.content_security_policy_report_only =
+false`）。
 
 ---
 
