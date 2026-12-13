@@ -40,7 +40,15 @@ class LandingPageController < ActionController::Metal
 
   FONT_PATH = APP_CONFIG[:font_proximasoft_url]
 
+  # Issue #202: このコントローラの HTML は CLP::Caching でキャッシュされ、次の
+  # リクエストに使い回される。リクエストごとに変わる nonce を HTML に焼き込むと、
+  # キャッシュから返した HTML の nonce とそのレスポンスのヘッダの nonce が食い
+  # 違い、強制化後はそのページのインライン script がブロックされる。
+  # そのため、このレスポンスの CSP には nonce を入れない（nonce が無ければ
+  # ブラウザは script-src の unsafe-inline を尊重する）。ランディングページの
+  # インライン script をバンドルへ出すのは別 Issue。
   def index
+    request.content_security_policy_nonce_directives = []
     return if perform_redirect!
 
     com = community(request)
@@ -120,6 +128,7 @@ class LandingPageController < ActionController::Metal
   end
 
   def preview
+    request.content_security_policy_nonce_directives = []
     return if perform_redirect!
 
     com = community(request)

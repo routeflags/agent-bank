@@ -39,8 +39,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
 
   <% unless local_assigns.has_key?(:skip_analytics) && skip_analytics %>
+    <%# Issue #202: この HTML はキャッシュされ、リクエストごとの nonce を焼き込むと
+        2 回目以降でヘッダの nonce と食い違う。そのため nonce: false を渡す（この
+        レスポンスの CSP には nonce を入れない）。 %>
     <%= render partial: "analytics/google_analytics_script",
-               locals: { feature_flags: feature_flags,
+               locals: { nonce: false,
+                         feature_flags: feature_flags,
                          community_id: community_context[:id],
                          user_is_admin: false,
                          end_user_analytics: community_context[:end_user_analytics],

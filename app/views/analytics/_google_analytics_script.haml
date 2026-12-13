@@ -1,6 +1,9 @@
 -# Issue #202: 生の <script> を nonce 付きの javascript_tag に置き換える。
 -# 中身の条件分岐と部分テンプレートは元の位置（head 内）のままにする。
-= javascript_tag(nonce: true) do
+-# `nonce` ローカルは、キャッシュされる HTML を描く呼び出し元（ランディング
+-# ページ）が false を渡す。キャッシュされた HTML にリクエストごとの nonce を
+-# 焼き込むと、2 回目以降のリクエストでヘッダの nonce と一致しなくなる。
+= javascript_tag(nonce: local_assigns.fetch(:nonce, true)) do
   :plain
     if (typeof onDocumentReady === 'undefined') { onDocumentReady = function() {}; }
   - if user_is_admin || end_user_analytics
