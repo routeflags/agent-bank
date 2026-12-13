@@ -62,6 +62,21 @@ rescue StandardError
   [-1, "", ""]
 end
 
+# 未認証の POST を投げてステータスだけを見る（本文は捨てる）。
+def post_status(base, path, body)
+  uri = URI.parse("#{base}#{path}")
+  http = Net::HTTP.new(uri.host, uri.port)
+  http.open_timeout = TIMEOUT_SEC
+  http.read_timeout = TIMEOUT_SEC
+  http.use_ssl = (uri.scheme == "https")
+  req = Net::HTTP::Post.new(uri.request_uri, { "User-Agent" => "lamprey-smoke-check" })
+  req.set_form_data(URI.decode_www_form(body).to_h)
+  http.request(req).code.to_i
+rescue StandardError
+  # 疎通できないこと自体は他のチェックで検出される。ここでは 5xx 判定だけを行う。
+  0
+end
+
 base_arg = ARGV[0]
 if base_arg.nil? || base_arg.empty?
   puts "NG 使い方: ruby script/smoke_check.rb http://localhost:3000"
@@ -178,6 +193,26 @@ check_hero_image(base, top_body, reporter)
 # /ja/settings 等は未ログインで 200 にならない。`/` への 302 を期待する。
 code, _body, location = fetch(base, "/ja/settings")
 reporter.call(code == 302, "GET /ja/settings が 302 を返した（実際: #{code}、認証必須のため対象外・200 を期待しない、Location: #{location}）")
+
+# --- 5xx を返してはいけない入口（Issue #203） ---
+# `POST /ja/people`（会員登録）は、`Community#full_url` が解決できないホストを
+# 指していると Rails 8 のオープンリダイレクト保護で 500 になる。実際に
+# `domain` 未設定のまま本番で 500 を返していたので、未認証の POST で
+# 「5xx でないこと」だけを確認する（CSRF で 422/302 になるのは正常）。
+people_code = post_status(base, "/ja/people", "q=x")
+reporter.call(
+  people_code < 500,
+  "POST /ja/people が 5xx でない（実際: #{people_code}。500 はドメイン設定の不整合を疑う）"
+)
+
+# canonical / og:url が解決できるホストを指していること（Issue #203）。
+_browse_code, browse_body, _loc = fetch(base, "/ja/browse")
+canonical = browse_body[/<link[^>]+rel="canonical"[^>]*href="([^"]+)"/, 1] ||
+            browse_body[/<link[^>]+href="([^"]+)"[^>]*rel="canonical"/, 1]
+reporter.call(
+  canonical.to_s.start_with?(base),
+  "canonical が配信ホストを指す（実際: #{canonical.inspect}、期待: #{base} で始まる）"
+)
 
 elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
 failed = results.count(false)
