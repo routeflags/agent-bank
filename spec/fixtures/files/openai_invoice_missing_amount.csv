@@ -1,0 +1,2 @@
+period,model,input_tokens,output_tokens,total_cost_usd
+2026-10-01..2026-10-31,gpt-4.1-2025-04-14,"100,000","50,000","$0.6000"

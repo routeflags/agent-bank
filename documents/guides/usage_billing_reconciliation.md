@@ -125,6 +125,58 @@ bin/rails 'lamprey:billing:invoice_template[2026-10-01,2026-10-31]'
   出るので、原因の切り分けが速い。
 - 空の金額・円建ての金額（`円` / `¥`）は行番号付きでエラーになる（黙って
   読み飛ばさない）。
+- 金額は `$1,234.56` の形（`$` とカンマ付き）でよい。`期間` は
+  `2026-10`（暦月）でも `2026-10-01..2026-10-31`（範囲）でも読み、
+  **期間が対象期間の外なら注記が出る**（期間の取り違えの検出）。
+- 列名が違う（`cost_usd` など）と、**見つかった見出しを並べた 1 行のエラー**
+  になる（スタックトレースは出ない）。`実請求額` にリネームすれば通る。
+  ファイルが無いときも同じく 1 行で止まる（標準入力なら `-`）。
+
+### 3.4.1 どの CSV を落とすか（画面と API）
+
+OpenAI の管理画面はこれまでにも度々構成が変わっている。以下は画面の構成に
+沿った経路だが、**このリポジトリの作業環境からは画面を確認していない**。
+メニューが無い・列が違うときは API（下、項目 4）に切り替える。
+
+**必要な権限**: Usage / Costs のエクスポートは**組織の Owner（管理者）**
+でのみ可能。Member やプロジェクト限定のメンバーではメニューが出ない。
+API で取る場合は **Admin API キー**（組織の管理用。通常の推論用キーとは
+別物）が必要。どちらも無い場合はオーナーに依頼する（自分でキーを作らない）。
+
+1. **Usage（トークン数）** — <https://platform.openai.com/usage>
+   - 期間を対象月（UTC）に合わせる。`Group by: Model` にする。
+   - 右上の `Export` → CSV。列は日付・モデル・入力/出力トークン・リクエスト数。
+   - ここで取れるのは**トークン数**で、金額は入っていない。
+2. **Costs（金額）** — 同じ画面の `Costs` タブ、または
+   <https://platform.openai.com/settings/organization/billing/overview>
+   - 期間を同じにする。`Export` → CSV。列は日付・line item・金額（USD）。
+   - **モデル別の金額は出ない**（line item は `gpt-4.1` などのモデル単位に
+     ならないことがある）。だから `実請求額` は「モデル別の Usage のトークン
+     比で按分する」か、按分を避けるなら**モデルを空にした合計 1 行**として
+     入れる（合計だけで突合する）。
+3. **請求書（PDF）** — <https://platform.openai.com/settings/organization/billing/history>
+   - 月次請求書の PDF。**CSV ではない**ので、金額は手で転記する。
+     締め日がずれる（請求書は請求確定時点の集計）ので、日次の CSV と
+     一致しないことがある。突合の正本は 1 か 2 の CSV を使う。
+4. **API（画面が使えないとき）** — Admin API キーで取る。
+
+   ```bash
+   # トークン数（モデル別・日別）
+   curl -s -H "Authorization: Bearer $OPENAI_ADMIN_KEY" \
+     'https://api.openai.com/v1/organization/usage/completions?start_time=1790812800&bucket_width=1d&group_by=model' \
+     | jq '.data[] | {start_time, results: [.results[] | {model, input_tokens, output_tokens}]}'
+
+   # 金額（line item 別・日別）
+   curl -s -H "Authorization: Bearer $OPENAI_ADMIN_KEY" \
+     'https://api.openai.com/v1/organization/costs?start_time=1790812800&bucket_width=1d' \
+     | jq '.data[] | {start_time, results: [.results[] | {amount, line_item}]}'
+   ```
+
+   `start_time` は UTC の Unix 秒。`$OPENAI_ADMIN_KEY` は**シェルの履歴と
+   リポジトリに残さない**（`read -rs` で読む、`.env` は触らない）。
+
+取得した CSV は**リポジトリに置かない**（`.gitignore` 済みの `tmp/` に置く）。
+Issue には集計値（合計トークンと合計金額）だけを書く。
 
 ### 3.5 突合する
 
@@ -144,6 +196,7 @@ THRESHOLD_PCT=5 bin/rails 'lamprey:billing:reconcile[...]'
 
 ```text
 [lamprey:billing:reconcile] 期間 2026-10-01 〜 2026-10-31（UTC） / 閾値 ±10% / 通貨 USD
+  請求 CSV: 2 行 / 期間 2026-10-01 〜 2026-10-31
   対象 / 見積り(USD) / 実請求(USD) / 差分率 / 判定
   OpenAI/gpt-4.1 / 0.0188 / 0.0180 / +4.4% / 一致
   ---
@@ -152,7 +205,35 @@ THRESHOLD_PCT=5 bin/rails 'lamprey:billing:reconcile[...]'
   すべて閾値内です
 ```
 
+差が出たときは、その行の**請求 CSV の内訳**（行番号・期間）が続く。
+
+```text
+  OpenAI/gpt-4.1 / 0.6000 / 0.4000 / +50.0% / 差異大
+  ---
+  合計 / 0.6900 / 0.4900 / +40.8% / 差異大
+  ● OpenAI/gpt-4.1（差異大）の請求 CSV の内訳
+    CSV 2 行目 / 2026-10-01..2026-10-15 / 見積り 0.3600 / 実請求 0.2500 / +44.0%
+    CSV 3 行目 / 2026-10-16..2026-10-31 / 見積り 0.2400 / 実請求 0.1500 / +60.0%
+  ⚠ 閾値を超えた行があります（ai_models の単価と OpenAI の実単価を確認してください）
+```
+
+読み方:
+
+- `請求 CSV: N 行 / 期間 …` は読み込んだ請求 CSV の行数と期間。**対象期間の
+  外なら ※ で注記が出る**（期間の取り違え。集計はやり直さず、CSV を取り直す）。
+- `●` の内訳は、モデル単位の見積りを請求 CSV の期間で割り直したもの。
+  見積りは `usage_records` の日 × モデル集計から切るので、**どの期間が原因か**を
+  期間の小さい行から順に見られる（`CSV N 行目` は請求 CSV の行番号）。
+- 注記（`※`）は、対象 0 件・保存値の切り捨て・単価未設定・トークン列や期間列が
+  空の行を列挙する。見積りが取れないセル（金額・トークン）は 0 ではなく `-` で出る。
+  利用記録が 0 件の期間は、合計の見積りも `-`（見積りなし）になる（計算結果の 0
+  を「差 -100%」と読ませない）。
+- 結論は 3 種類。`⚠ 閾値を超えた行があります` / `⚠ 突合できていない行があります`
+  （実請求なし・見積りなし。差が無くても**「すべて閾値内」とは言わない**）/ `す
+べて閾値内です`。
+
 差分率は `(見積り − 実請求) / 実請求`。正なら見積り過大、負なら過少。
+見積りが無い行（`見積りなし`）は差分率を `-` にする。
 
 判定は 4 種類。
 
@@ -164,6 +245,10 @@ THRESHOLD_PCT=5 bin/rails 'lamprey:billing:reconcile[...]'
 | 見積りなし | 請求 CSV にあるが `usage_records`/`ai_models` に無い（未登録モデル、期間外） |
 
 ## 4. 差分が出たときの見直し方
+
+まず出力の `●`（請求 CSV の内訳）を見る。**全期間で同じ率だけずれている**なら
+単価表（またはキャッシュ割引）、**1 期間だけ大きくずれている**なら記録漏れ・
+二重記録を疑う。以下はその上での切り分け。
 
 差分の大きさより**符号とトークンの有無**で切り分ける。
 
@@ -263,3 +348,81 @@ APPLY=1 bin/rails 'lamprey:billing:backfill_cost_cents[2026-10-01,2026-10-31]'
 - 突合（§3）と原価分析（§6）は元々「トークン数 × 現在の単価」で再計算している
   ため、バックフィルの前後で結論は変わらない。変わるのは**保存値に依存する
   監視**（逆ザヤ・日次集計）を足したときだけ。
+
+## 9. 実データが来たときの手順（1 コマンド単位）
+
+前提: 対象月を決める（UTC の暦月、§3.2）。先に §3.1 の単価表を確認する。
+請求 CSV は**リポジトリに置かない**（`.gitignore` 済みの `tmp/` に置く）。
+
+```bash
+# 1. 見積りを集計する。まず対象 0 件でないことと、モデル名を目で見る
+bin/rails 'lamprey:billing:usage_export[2026-10-01,2026-10-31]'
+
+# 2. 請求 CSV の雛形をファイルに作る（OUT= を付けたときだけ書き込む）
+OUT=tmp/billing/invoice_2026-10.csv \
+  bin/rails 'lamprey:billing:invoice_template[2026-10-01,2026-10-31]'
+
+# 3. 請求画面（§3.4.1）の金額を `実請求額` に転記する。
+#    モデル別の金額が取れないときは、モデルを空にした合計 1 行にする
+$EDITOR tmp/billing/invoice_2026-10.csv
+
+# 4. 突合（既定の閾値 ±10%）
+bin/rails 'lamprey:billing:reconcile[2026-10-01,2026-10-31,tmp/billing/invoice_2026-10.csv]'
+
+# 5. Issue #122 の受入条件（±5%）で確認
+THRESHOLD_PCT=5 \
+  bin/rails 'lamprey:billing:reconcile[2026-10-01,2026-10-31,tmp/billing/invoice_2026-10.csv]'
+```
+
+本番 DB で流すときは集計をコンテナ内で行い、請求 CSV は標準入力で渡す
+（コンテナにファイルを置かない）。
+
+```bash
+ssh ubuntu@153.126.189.79 \
+  "sudo -n docker compose -f /opt/agent-bank/compose.production.yaml exec -T web \
+   bin/rails 'lamprey:billing:reconcile[2026-10-01,2026-10-31,-]'" \
+  < tmp/billing/invoice_2026-10.csv
+```
+
+結果の残し方:
+
+- 閾値内なら、Issue #122 に **期間 / 合計トークン / 見積り USD / 実請求 USD /
+  差分率** を貼る。**CSV 本体と API キーは貼らない**（§7）。
+- `差異大` なら §4 の順に切り分け、原因（単価表・キャッシュ割引・記録漏れ・
+  期間の取り違え）を Issue に書く。`●` の内訳がどの期間かを示してくれる。
+- `実請求なし` / `見積りなし` が残ったら、突合は未完了。**「閾値内」と報告しない**
+  （ツールも `⚠ 突合できていない行があります` と出す）。
+- 単価表を直したら 4 を再実行し、当月が閾値内に戻ることを確認する
+  （過去の保存値は遡らない。§8）。
+
+チェックリスト:
+
+- [ ] 対象月は UTC の暦月で、OpenAI 側の期間と同じ
+- [ ] `ai_models` の単価が §3.1 の表と一致している
+- [ ] `usage_export` のモデル名が請求 CSV と対応している
+- [ ] `実請求額` は USD（円建てならエラーになる）
+- [ ] `差異大` があれば原因を特定し、Issue に書いた
+- [ ] 5 が ±5% で閾値内、かつ `実請求なし` / `見積りなし` が 0 件
+- [ ] CSV・API キー・顧客データをリポジトリや Issue に含めていない
+
+実請求 CSV がまだ無い間も、突合経路は spec で固定してある
+（`spec/services/billing_invoice_reconciliation_spec.rb`、
+`spec/tasks/lamprey_billing_spec.rb`）。`spec/fixtures/files/` の請求 CSV
+（列の意味は同ディレクトリの `README.md`）を使って、一致・しきい値内・
+しきい値超え・列欠損・未知モデルの 5 パターンを**ファイル指定と標準入力の
+両方**で検証している。突合の出力やエラーを変えたら、先に
+`bundle exec rspec spec/services/billing_invoice_reconciliation_spec.rb spec/tasks/lamprey_billing_spec.rb`
+を通す。
+
+## 10. 既知の制限
+
+- 突合の粒度は**モデル × 期間**。ユーザー別・プロジェクト別の内訳は見ない
+  （OpenAI の Costs は project / line item で割れるが、こちら側の
+  `usage_records` に project の軸が無い）。
+- プロンプトキャッシュ・Batch API の割引は見積りに入っていない。キャッシュが
+  効いていると見積りが数 % 上振れする（§4-2）。
+- 請求 CSV にモデル別の金額が無い場合（合計 1 行だけ）は、どのモデルが原因かは
+  分からない。トークン比での按分は**推測**なので、ツールはやらない。
+- 同じモデルの行を複数の期間に分けて書いた場合、内訳の見積りは
+  `usage_records` の日次集計から切り出す。`usage_records` の日付（UTC）と
+  請求 CSV の期間がずれていると、内訳の見積りだけがぶれる。

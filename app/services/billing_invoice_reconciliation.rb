@@ -18,6 +18,11 @@ require "csv"
 # の `model_id` と完全一致 → 前方一致（`model_id-`）の順に解決し、複数候補が
 # あるときは最も長い `model_id` を採る（`gpt-4o` と `gpt-4o-mini` の取り違え
 # を防ぐ）。
+#
+# 突合の結果はモデル単位だが、差が出たときに「どの期間が原因か」を見られる
+# ように、請求 CSV の行ごとの内訳（`Breakdown`）も併せて返す。請求 CSV の
+# 期間が対象期間とずれているときは注記する（期間の取り違えは差の原因になる）。
+# 集計（`BillingUsageReport`）はここからは変えない。
 module BillingInvoiceReconciliation
   HEADER = ["期間", "モデル", "input_tokens", "output_tokens", "実請求額"].freeze
   DEFAULT_THRESHOLD_PCT = 10
@@ -25,6 +30,18 @@ module BillingInvoiceReconciliation
   MANUAL_TOTAL_LABEL = "合計（手入力）"
 
   class ParseError < StandardError; end
+
+  # 請求 CSV の 1 行ぶんの内訳（差が出たときの期間の切り分け用）。
+  # `estimated_usd` は `report.cells`（日 × モデル）を請求行の期間で
+  # 切り出した値。期間が読めない行では nil（推測で埋めない）。
+  Breakdown = Struct.new(
+    :line, :period, :estimated_usd, :actual_usd, keyword_init: true
+  ) do
+    # 見積りが実請求より何 % 多いか（負なら見積り不足）。
+    def diff_pct
+      BillingInvoiceReconciliation.diff_pct(estimated_usd, actual_usd)
+    end
+  end
 
   # OpenAI の書き出しは BOM 付きのことがある。
   UTF8_BOM = "\uFEFF"
@@ -45,6 +62,9 @@ module BillingInvoiceReconciliation
     no_estimate: "見積りなし"
   }.freeze
 
+  # 突合が完了していない判定（結論の文言を「すべて閾値内」にしない）。
+  UNRESOLVED_STATUSES = %i[no_actual no_estimate].freeze
+
   # 請求 CSV の 1 行（1 モデル × 1 期間）。
   InvoiceRow = Struct.new(
     :line, :period, :model_name, :input_tokens, :output_tokens, :actual_usd,
@@ -52,18 +72,19 @@ module BillingInvoiceReconciliation
   )
 
   # 1 モデルぶんの突合結果。`actual_usd` が nil なら実請求の行が無い。
+  #
+  # `model` は解決できた AiModel（見つからなければ nil）、`breakdown` は
+  # そのモデルの実請求を請求 CSV の行（期間）ごとに割った内訳。
   Comparison = Struct.new(
     :label, :estimated_usd, :actual_usd,
     :estimated_input_tokens, :actual_input_tokens,
     :estimated_output_tokens, :actual_output_tokens,
-    :status, keyword_init: true
+    :status, :model, :breakdown, keyword_init: true
   ) do
     # 見積りが実請求より何 % 多いか（負なら見積り不足）。
-    # 実請求が 0 のときは率を出さない（ゼロ除算）。
+    # 実請求が 0、または見積りが無いときは率を出さない。
     def diff_pct
-      return nil if actual_usd.nil? || actual_usd.to_d.zero?
-
-      ((estimated_usd.to_d - actual_usd.to_d) / actual_usd.to_d * 100).round(2)
+      BillingInvoiceReconciliation.diff_pct(estimated_usd, actual_usd)
     end
 
     def over?
@@ -76,10 +97,17 @@ module BillingInvoiceReconciliation
   end
 
   Result = Struct.new(
-    :from, :to, :threshold_pct, :comparisons, :total, :notes, keyword_init: true
+    :from, :to, :threshold_pct, :comparisons, :total, :notes,
+    :invoice_range, :invoice_row_count,
+    keyword_init: true
   ) do
     def over_threshold?
       comparisons.any?(&:over?) || !!total&.over?
+    end
+
+    # 突合できなかった行（実請求なし・見積りなし）が残っているか。
+    def unresolved?
+      (comparisons + [total]).compact.any? { |row| UNRESOLVED_STATUSES.include?(row.status) }
     end
   end
 
@@ -106,7 +134,9 @@ module BillingInvoiceReconciliation
       threshold_pct: threshold,
       comparisons: comparisons.sort_by { |row| [-row.actual_usd.to_d, row.label] },
       total: build_total(report, invoice_rows, manual, comparisons, threshold),
-      notes: build_notes(report)
+      notes: build_notes(report, invoice_rows),
+      invoice_range: invoice_range(invoice_rows),
+      invoice_row_count: invoice_rows.size
     )
   end
 
@@ -163,7 +193,9 @@ module BillingInvoiceReconciliation
       actual_input_tokens: sum_or_nil(rows.map(&:input_tokens)),
       estimated_output_tokens: usage&.output_tokens,
       actual_output_tokens: sum_or_nil(rows.map(&:output_tokens)),
-      status: status_for(estimated_usd, actual_usd, threshold)
+      status: status_for(estimated_usd, actual_usd, threshold),
+      model: model,
+      breakdown: breakdown(report, model, rows)
     )
   end
 
@@ -177,14 +209,18 @@ module BillingInvoiceReconciliation
         actual_usd: nil,
         estimated_input_tokens: row.input_tokens,
         estimated_output_tokens: row.output_tokens,
-        status: :no_actual
+        status: :no_actual,
+        model: row.model,
+        breakdown: []
       )
     end
   end
 
   def build_total(report, invoice_rows, manual, comparisons, threshold)
     totals = report.totals
-    estimated_usd = totals.cost_cents && totals.cost_cents / 100
+    # 利用記録が 0 件のときの「見積り 0」は、計算結果の 0 ではなく「見積りが
+    # 無い」。差 -100% として出すと原因を見誤るので nil（見積りなし）にする。
+    estimated_usd = report.empty? ? nil : totals.cost_cents && totals.cost_cents / 100
     actual_usd = manual.any? ? manual.sum { |row| row.actual_usd.to_d } : total_actual(comparisons)
 
     Comparison.new(
@@ -206,8 +242,9 @@ module BillingInvoiceReconciliation
     actuals.sum { |value| value.to_d }
   end
 
-  def build_notes(report)
+  def build_notes(report, invoice_rows = [])
     notes = []
+    notes << "対象期間の利用記録が 0 件です（usage_records が空。期間と記録の有無を確認）" if report.empty?
     if report.stored_shortfall?
       notes << "保存値 cost_cents の合計が再計算値より少ない（#94 以前の切り捨て行）。" \
                "突合には再計算値を使った。"
@@ -215,7 +252,106 @@ module BillingInvoiceReconciliation
     if report.totals.unpriced_labels.any?
       notes << "単価未設定のモデルがある: #{report.totals.unpriced_labels.join('、')}"
     end
+    notes.concat(period_notes(report, invoice_rows))
+    notes.concat(column_notes(invoice_rows))
     notes
+  end
+
+  # 請求 CSV の期間と対象期間のずれ。期間の取り違えは差の原因になるので、
+  # モデル別の差とは別に必ず出す（読めない期間は何も言わない）。
+  def period_notes(report, invoice_rows)
+    from, to = invoice_range(invoice_rows)
+    return [] if from.nil?
+
+    period = "対象期間（#{report.from} 〜 #{report.to}）"
+    if to < report.from || from > report.to
+      ["請求 CSV の期間（#{from} 〜 #{to}）が#{period}の外です。期間の取り違えを確認してください"]
+    elsif from > report.from || to < report.to
+      ["請求 CSV の期間（#{from} 〜 #{to}）が#{period}を覆っていません（部分的な突合として扱う）"]
+    else
+      []
+    end
+  end
+
+  # 列が欠けている行の扱いを黙って変えないための注記。
+  def column_notes(invoice_rows)
+    notes = []
+    without_period = invoice_rows.count { |row| row.period.blank? }
+    if without_period.positive?
+      notes << "請求 CSV の期間が空の行が #{without_period} 行あります（期間での切り分けはしない）"
+    end
+    without_tokens = invoice_rows.count { |row| row.input_tokens.nil? && row.output_tokens.nil? }
+    if without_tokens.positive?
+      notes << "請求 CSV の input/output_tokens が空の行が #{without_tokens} 行あります" \
+               "（金額だけを突合する）"
+    end
+    notes
+  end
+
+  # 請求 CSV 全体の期間（最も早い開始日と最も遅い終了日）。
+  def invoice_range(invoice_rows)
+    dates = invoice_rows.flat_map { |row| period_dates(row.period) }
+    return [nil, nil] if dates.empty?
+
+    dates.minmax
+  end
+
+  # 「2026-10」「2026-10-01」「2026-10-01..2026-10-31」から期間の両端を読む。
+  # 読めない値は空配列（切り分けをしないだけで、突合は続ける）。
+  def period_dates(text)
+    value = text.to_s
+    return [] if value.strip.empty?
+
+    value.scan(/(\d{4})-(\d{2})(?:-(\d{2}))?/).flat_map do |year, month, day|
+      if day
+        [Date.new(year.to_i, month.to_i, day.to_i)]
+      else
+        first = Date.new(year.to_i, month.to_i, 1)
+        [first, first.end_of_month.to_date]
+      end
+    end
+  rescue Date::Error
+    []
+  end
+
+  # 差が出たモデルを、請求 CSV の行（期間）ごとに分解する（#122 の切り分け）。
+  #
+  # 見積りは `report.cells`（日 × モデル）を請求行の期間で切り出して足す。
+  # モデル単位の見積りしか無いため、まず期間で割って「どの期間がずれたか」を
+  # 見えるようにする。
+  #
+  # @return [Array<Breakdown>]
+  def breakdown(report, model, rows)
+    rows.map do |row|
+      Breakdown.new(
+        line: row.line,
+        period: row.period,
+        estimated_usd: model && estimate_between(report, model, row.period),
+        actual_usd: row.actual_usd
+      )
+    end
+  end
+
+  def estimate_between(report, model, period_text)
+    dates = period_dates(period_text)
+    return nil if dates.empty?
+
+    from = dates.min.iso8601
+    to = dates.max.iso8601
+    cells = report.cells.select do |cell|
+      cell.model&.id == model.id && cell.date.to_s.between?(from, to)
+    end
+    return nil if cells.empty? || cells.any? { |cell| cell.cost_cents.nil? }
+
+    cells.sum(BigDecimal("0")) { |cell| cell.cost_cents.to_d } / 100
+  end
+
+  # 見積りが実請求より何 % 多いか（負なら見積り不足）。
+  # 実請求が 0、または見積りが無いときは率を出さない（ゼロ除算・誤解を避ける）。
+  def diff_pct(estimated_usd, actual_usd)
+    return nil if estimated_usd.nil? || actual_usd.nil? || actual_usd.to_d.zero?
+
+    ((estimated_usd.to_d - actual_usd.to_d) / actual_usd.to_d * 100).round(2)
   end
 
   # --- CSV 読み取り ---------------------------------------------------------
@@ -244,8 +380,17 @@ module BillingInvoiceReconciliation
     end
     return map if map.key?(:actual_usd)
 
-    raise ParseError,
-          "#{source} に「実請求額」の列がありません（必要な見出し: #{HEADER.join(' / ')}）"
+    raise ParseError, missing_amount_message(headers, source)
+  end
+
+  # 列が無いときは「何が足りないか」と「実際に何が来たか」を並べる
+  # （エクスポートの列名が違うときに、リネームだけで済むと分かるように）。
+  def missing_amount_message(headers, source)
+    found = headers.map { |header| header.to_s.strip.presence || "(空)" }.join(", ")
+    "#{source} に「実請求額」の列がありません（USD で記入する列）。" \
+      "必要な見出し: #{HEADER.join(' / ')}。" \
+      "「実請求額」の別名: #{HEADER_ALIASES.fetch(:actual_usd).join(' / ')}。" \
+      "見つかった見出し: #{found}"
   end
 
   def field_for(header)

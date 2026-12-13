@@ -141,6 +141,155 @@ RSpec.describe "lamprey:billing", type: :task do
     end
   end
 
+  # --- 請求 CSV fixture での E2E（#122） -------------------------------------
+  #
+  # 実請求 CSV が無い間は「突合ツールが動くか」を確かめられなかった。ここでは
+  # spec/fixtures/files/ の請求 CSV（列の意味は同ディレクトリの README.md）を
+  # 使い、一致・しきい値内・しきい値超え・列欠損・未知モデルの 5 パターンを
+  # 固定する。CSV はファイル指定と標準入力（`-`）の両経路で流す。
+  #
+  # 利用記録（`record_invoice_usage`）と fixture の金額は対になっている。
+  # fixture を変えるときは両方を合わせること。
+  describe "lamprey:billing:reconcile（請求 CSV fixture）" do
+    let!(:gpt41) do
+      FactoryBot.create(:ai_model, ai_provider: openai, model_id: "gpt-4.1",
+                                   cost_per_1k_input: 0.002, cost_per_1k_output: 0.008)
+    end
+    let!(:mini) do
+      FactoryBot.create(:ai_model, ai_provider: openai, model_id: "gpt-4o-mini",
+                                   cost_per_1k_input: 0.00015, cost_per_1k_output: 0.0006)
+    end
+
+    before { record_invoice_usage }
+
+    # gpt-4.1: 0.36 USD（10/05）+ 0.24 USD（10/20）= 0.60 USD
+    # gpt-4o-mini: 0.09 USD（10/25）
+    def record_invoice_usage
+      UsageRecord.create!(ai_model: gpt41, input_tokens: 60_000, output_tokens: 30_000,
+                          created_at: Time.zone.parse("2026-10-05 09:00"))
+      UsageRecord.create!(ai_model: gpt41, input_tokens: 40_000, output_tokens: 20_000,
+                          created_at: Time.zone.parse("2026-10-20 09:00"))
+      UsageRecord.create!(ai_model: mini, input_tokens: 200_000, output_tokens: 100_000,
+                          created_at: Time.zone.parse("2026-10-25 09:00"))
+    end
+
+    def fixture_path(name)
+      Rails.root.join("spec/fixtures/files", name).to_s
+    end
+
+    # @return [String] 標準出力
+    def reconcile(fixture, via:, from: "2026-10-01", to: "2026-10-31")
+      path = fixture_path(fixture)
+      if via == :stdin
+        with_stdin(File.read(path)) do
+          capture { run_task("lamprey:billing:reconcile", from, to, "-") }
+        end
+      else
+        capture { run_task("lamprey:billing:reconcile", from, to, path) }
+      end
+    end
+
+    # 失敗する実行の [標準出力, 標準エラー] を返す。
+    def reconcile_failure(fixture, via:)
+      path = fixture_path(fixture)
+      source = via == :stdin ? "-" : path
+      input = via == :stdin ? File.read(path) : ""
+      out = StringIO.new
+      err = StringIO.new
+      stdin = StringIO.new(input)
+      original = [$stdout, $stderr, $stdin]
+      $stdout = out
+      $stderr = err
+      $stdin = stdin
+      begin
+        expect { run_task("lamprey:billing:reconcile", "2026-10-01", "2026-10-31", source) }
+          .to raise_error(SystemExit)
+      ensure
+        $stdout, $stderr, $stdin = original
+      end
+      [out.string, err.string]
+    end
+
+    def with_stdin(text)
+      original = $stdin
+      $stdin = StringIO.new(text)
+      yield
+    ensure
+      $stdin = original
+    end
+
+    %i[path stdin].each do |via|
+      context "#{via} 経由" do
+        it "一致: 金額もトークンも合う" do
+          output = reconcile("openai_invoice_sample.csv", via: via)
+
+          expect(output).to include("請求 CSV: 2 行 / 期間 2026-10-01 〜 2026-10-31")
+          expect(output).to include("OpenAI/gpt-4.1 / 0.6000 / 0.6000 / 0.0% / 一致")
+          expect(output).to include("合計 / 0.6900 / 0.6864 / +0.5% / 一致")
+          expect(output).to include("すべて閾値内です")
+        end
+
+        it "しきい値内の差: +4.2% は一致として出す" do
+          output = reconcile("openai_invoice_sample.csv", via: via)
+
+          expect(output).to include("OpenAI/gpt-4o-mini / 0.0900 / 0.0864 / +4.2% / 一致")
+          # トークン列が空の行は金額だけを突合する（黙って 0 扱いにしない）。
+          expect(output).to include("input/output_tokens が空の行が 1 行あります")
+          expect(output).not_to include("閾値を超えた行があります")
+        end
+
+        it "しきい値超え: 差異大にし、どのモデルのどの期間かを内訳で出す" do
+          output = reconcile("openai_invoice_over_threshold.csv", via: via)
+
+          expect(output).to include("OpenAI/gpt-4.1 / 0.6000 / 0.4000 / +50.0% / 差異大")
+          expect(output).to include("● OpenAI/gpt-4.1（差異大）の請求 CSV の内訳")
+          expect(output).to include(
+            "CSV 2 行目 / 2026-10-01..2026-10-15 / 見積り 0.3600 / 実請求 0.2500 / +44.0%"
+          )
+          expect(output).to include(
+            "CSV 3 行目 / 2026-10-16..2026-10-31 / 見積り 0.2400 / 実請求 0.1500 / +60.0%"
+          )
+          expect(output).to include("合計 / 0.6900 / 0.4900 / +40.8% / 差異大")
+          expect(output).to include("閾値を超えた行があります")
+        end
+
+        it "列欠損: スタックトレースではなく 1 行のエラーにし、見つかった見出しを出す" do
+          _output, error = reconcile_failure("openai_invoice_missing_amount.csv", via: via)
+
+          expect(error).to include("[lamprey:billing:reconcile] 請求 CSV に「実請求額」の列がありません")
+          expect(error).to include(
+            "見つかった見出し: period, model, input_tokens, output_tokens, total_cost_usd"
+          )
+          expect(error).not_to include("ParseError")
+        end
+
+        it "未知モデル: 見積りなしとして生の名前を出し、結論を「閾値内」にしない" do
+          output = reconcile("openai_invoice_unknown_model.csv", via: via)
+
+          expect(output).to include("gpt-5-preview-2026-01-01 / - / 0.0400 / - / 見積りなし")
+          expect(output).to include("OpenAI/gpt-4o-mini / 0.0900 / - / - / 実請求なし")
+          expect(output).to include("突合できていない行があります")
+          expect(output).not_to include("すべて閾値内です")
+        end
+
+        it "期間の取り違え: CSV の期間が対象期間の外なら注記する" do
+          output = reconcile(
+            "openai_invoice_sample.csv", via: via, from: "2026-09-01", to: "2026-09-30"
+          )
+
+          expect(output).to include("対象期間の利用記録が 0 件です")
+          expect(output).to include(
+            "請求 CSV の期間（2026-10-01 〜 2026-10-31）が対象期間（2026-09-01 〜 2026-09-30）の外です"
+          )
+          # 記録 0 件の「見積り 0」を -100% の差として出さない。
+          expect(output).to include("合計 / - / 0.6864 / - / 見積りなし")
+          expect(output).to include("突合できていない行があります")
+          expect(output).not_to include("-100.0%")
+        end
+      end
+    end
+  end
+
   describe "lamprey:billing:effective_cost" do
     it "1 クレジットあたりの原価をモデル別に出す" do
       record_usage
