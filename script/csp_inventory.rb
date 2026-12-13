@@ -90,9 +90,18 @@ def javascript_filters(path)
 end
 
 # 1 ファイル 1 行の走査結果（ハンドラ、style、生 <script>）を集める。
+#
+# Haml のコメント行（`-#`・`/`・`//`）と HTML コメントは数えない。コメントに
+# `onclick=` と書いただけの行をハンドラとして数えてしまうと、変換済みかどうかの
+# 判定がずれるため。
+Haml_COMMENT_RE = %r{\A\s*(?:-#|//|/(?:\s|$))}
+HTML_COMMENT_RE = %r{\A\s*<!--}
+
 def scan_text(path)
   hits = { handlers: [], style_html: 0, style_haml: 0, raw_script: [] }
   read_lines(path).each_with_index do |line, i|
+    next if line =~ Haml_COMMENT_RE || line =~ HTML_COMMENT_RE
+
     hits[:style_html] += line.scan(STYLE_HTML_RE).size
     hits[:style_haml] += line.scan(STYLE_HAML_RE).size
     hits[:raw_script] << (i + 1) if line =~ RAW_SCRIPT_RE
