@@ -85,14 +85,12 @@ module Payments
 
   def paypal_index
     paypal_account = paypal_accounts_api.get(community_id: @current_community.id).data
-    { order_permission_action: account_create_admin2_payment_system_paypal_index_path,
-      paypal_account: paypal_account }
+    { paypal_account: paypal_account }
   end
 
   def stripe_index
     stripe_account = stripe_tx_settings
-    { stripe_account: stripe_account,
-      stripe_api_form: StripeApiKeysForm.new }
+    { stripe_account: stripe_account }
   end
 
   def tx_settings_by_gateway(gateway)
@@ -117,18 +115,24 @@ module Payments
     @paypal_enabled ? paypal_tx_settings : stripe_tx_settings
   end
 
+  # 決済設定ページ（`admin2/payment_system/{paypal,stripe}/index.haml`）の
+  # locals。
+  #
+  # どちらのページも `form_for` に「そのゲートウェイのフォーム」を渡す。
+  # `ensure_payments_enabled` は PayPal / Stripe のどちらか一方が provisioned なら
+  # ページを開かせるので、未 provisioned のゲートウェイのページも描画できる必要が
+  # ある。そのため両方のフォームを常に組み立てる（未接続時は disabled 表示にしか
+  # 使われない。以前は nil が渡って `form_for` が 500 になっていた。Issue #206）。
   def build_prefs_form(params = nil)
     currency = @current_community.currency
-    data = { paypal_prefs_form: nil, stripe_prefs_form: nil }
+    data = {
+      paypal_prefs_form: prefs_form_from_settings(
+        paypal_tx_settings, paypal_minimum_commissions_api.get(currency), currency),
+      stripe_prefs_form: prefs_form_from_settings(stripe_tx_settings, 0, currency)
+    }
 
-    if @paypal_enabled
-      data[:paypal_prefs_form] = prefs_form_from_settings(paypal_tx_settings, paypal_minimum_commissions_api.get(currency), currency)
-    end
-    if @stripe_enabled
-      data[:stripe_prefs_form] = prefs_form_from_settings(stripe_tx_settings, 0, currency)
-    end
-
-    form = data[:paypal_prefs_form] || data[:stripe_prefs_form]
+    # 手数料の表示に使うのは、有効なゲートウェイのフォーム（従来と同じ選び方）。
+    form = @paypal_enabled ? data[:paypal_prefs_form] : data[:stripe_prefs_form]
     data[:payment_prefs_form] = form
     data[:payment_prefs_valid] = form.valid?
     data
@@ -161,6 +165,14 @@ module Payments
       paypal_enabled: @paypal_enabled,
       stripe_account: nil,
       paypal_account: nil,
+      # Stripe のページは未接続でも `stripe_api_form` を `form_for` に渡す。
+      # 以前は Stripe が provisioned のときだけ `stripe_index` が渡していた。
+      stripe_api_form: StripeApiKeysForm.new,
+      # view（`admin2/payment_system/paypal/index.haml`）は PayPal が未接続でも
+      # この locals を読んで JS を組み立てる。以前は PayPal が provisioned の
+      # ときだけ `paypal_index` が渡していたため、Stripe だけ provisioned の
+      # コミュニティでは未定義で 500 になっていた（Issue #206）。
+      order_permission_action: account_create_admin2_payment_system_paypal_index_path,
       country_name: CountryI18nHelper.translate_country(@current_community.country)
     }
   end

@@ -68,4 +68,45 @@ describe "管理画面の設定ページ（Issue #206）", type: :request do
       end
     end
   end
+
+  describe "payment-system/paypal" do
+    # Stripe だけ provisioned の状態。PayPal 未接続でも画面は開け、PayPal の
+    # 接続を促す案内（または国・通貨が非対応という案内）が出る。以前は
+    # `order_permission_action` が locals に無く 500 になった。
+    it "PayPal 未設定なら接続の案内を出す" do
+      FactoryBot.create(:payment_settings, community_id: @community.id,
+                                           api_verified: true,
+                                           payment_gateway: "stripe")
+
+      body = expect_page("/ja/admin/payment-system/paypal").body
+
+      # PayPal アカウント設定の見出しは、接続状態にかかわらず出る。
+      expect(body).to include(I18n.t("admin2.paypal.account_settings", locale: :ja))
+      # 未接続なので「接続済み」は出ない。
+      expect(body).not_to include(I18n.t("admin2.paypal.paypal_connected", locale: :ja))
+      # 接続を促す案内（PayPal 非対応の国・通貨なら not_allowed と併記される）。
+      expect(body).to include(I18n.t("admin2.paypal.connect_paypal", locale: :ja))
+    end
+
+    # 同じ規則の裏返し。PayPal だけ provisioned のコミュニティで Stripe のページを
+    # 開いても描画できる（以前は `stripe_api_form` が無く 500）。
+    it "PayPal だけ provisioned でも Stripe の設定を描画する" do
+      paypal_only = FactoryBot.create(:community, domain: "admin2-paypal-only.custom.org",
+                                                  use_domain: true,
+                                                  settings: { "locales" => ["ja"] })
+      paypal_admin = FactoryBot.create(:person, username: "admin2paypalonly",
+                                                community_id: paypal_only.id,
+                                                member_of: paypal_only, member_is_admin: true)
+      FactoryBot.create(:payment_settings, community_id: paypal_only.id,
+                                           api_verified: true,
+                                           payment_gateway: "paypal")
+
+      token = UserService::API::AuthTokens.create_login_token(paypal_admin.id)[:token]
+      get "http://admin2-paypal-only.custom.org/ja?auth=#{token}"
+      get "http://admin2-paypal-only.custom.org/ja/admin/payment-system/stripe"
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include(I18n.t("admin2.stripe.configure_api_keys", locale: :ja))
+    end
+  end
 end
