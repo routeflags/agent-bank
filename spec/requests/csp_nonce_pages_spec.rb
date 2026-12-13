@@ -359,17 +359,19 @@ describe "CSP nonce: 変換したページの描画（Issue #202）", type: :req
   # nonce 付きであることを確かめる。設定済みでしか出ない部分テンプレートは、
   # 既存の admin2 spec（`spec/requests/admin2_*.rb`）が描画している。
   #
-  # 次の画面は、この作業の前から描画できない（view ではなくコントローラ / データ側
-  # の問題）ため対象から外している。
-  # - `/ja/admin/general/privacy`・`/ja/admin/users/user-rights`:
-  #   `build_customization_with_defaults` が未定義で 500。
-  # - `/ja/admin/users/signup-and-login`: view が参照する `@community_customization`
-  #   をコントローラが設定しておらず 500。
+  # 次の画面は、描画できない（view ではなくコントローラ / データ側の問題）ため
+  # 対象から外している。
   # - `/ja/admin/advanced/custom-script`: エディタの script は
   #   `custom_script_enabled? && !Rails.env.test?` なのでテストでは描画されない。
+  #
+  # privacy / user-rights / signup-and-login は Issue #206 で 500 を直したので対象に
+  # 戻した。同じ 500 の回帰は `spec/requests/admin2_settings_pages_spec.rb` が見る。
   describe "管理画面（admin2）" do
     ADMIN2_PAGES = {
       "/ja/admin/general/essentials" => "基本設定",
+      "/ja/admin/general/privacy" => "プライバシー",
+      "/ja/admin/users/user-rights" => "ユーザー権限",
+      "/ja/admin/users/signup-and-login" => "登録とログイン",
       "/ja/admin/general/domain" => "ドメイン（_step_0 / _step_1）",
       "/ja/admin/design/top-bar" => "トップバー編集",
       "/ja/admin/design/footer" => "フッター編集",

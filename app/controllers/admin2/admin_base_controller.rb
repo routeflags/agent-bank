@@ -29,6 +29,16 @@ class Admin2::AdminBaseController < ApplicationController
   # 参照。
   before_action :enforce_admin_two_factor
 
+  # 現在の言語の `@community_customization` を用意する（Issue #206）。
+  #
+  # 管理画面の view（`admin2/_locale_input_fields`・
+  # `admin2/users/signup_login/index`・`admin2/users/user_rights/_posting_rights`）
+  # は現在の言語の行を直接読む。`ApplicationController#set_locale` は該当する行
+  # が無いと nil を入れるため、そのままだと「設定をまだ入れていない言語」で
+  # `NoMethodError`（nil に対して属性を読む）になる。保存はしない組み立て済みの
+  # レコードを入れておく。
+  before_action :set_community_customization
+
   #Allow admin to access admin panel before email confirmation
   skip_before_action :cannot_access_without_confirmation
 
@@ -90,8 +100,27 @@ class Admin2::AdminBaseController < ApplicationController
     redirect_to person_two_factor_setup_path(@current_user)
   end
 
+  def set_community_customization
+    @community_customization = find_or_initialize_customizations_for_locale(I18n.locale)
+  end
+
   def find_or_initialize_customizations_for_locale(locale)
     @current_community.community_customizations.find_by_locale(locale) || build_customization_with_defaults(locale)
+  end
+
+  # 地域の `community_customizations` がまだ無いときの既定値。
+  #
+  # 管理画面の設定ページは「地域ごとのコピー」を編集するので、行が無い地域でも
+  # その場で組み立てて描画する（保存はしない）。以前はこのメソッドが
+  # `Admin2::General::EssentialsController` にだけ定義されていて、同じ
+  # `find_or_initialize_customizations_for_locale` を使う privacy / user-rights が
+  # `NoMethodError`（500）になっていた。呼び出し側と同じ基底クラスに置く。
+  def build_customization_with_defaults(locale)
+    @current_community.community_customizations.build(
+      slogan: @current_community.slogan,
+      description: @current_community.description,
+      locale: locale
+    )
   end
 
   def find_customizations

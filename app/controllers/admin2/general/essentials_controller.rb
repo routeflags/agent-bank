@@ -79,13 +79,5 @@ module Admin2::General
                            { key: unsupported_locale_key, name: unsupported_locale_name }
                         }
     end
-
-    def build_customization_with_defaults(locale)
-      @current_community.community_customizations.build(
-        slogan: @current_community.slogan,
-        description: @current_community.description,
-        locale: locale
-      )
-    end
   end
 end
