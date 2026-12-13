@@ -103,37 +103,45 @@
       = render :partial => "layouts/facebook_sdk"
 
     -# Initialize global I18n variable and load translations there
-    :javascript
-      window.I18n = {};
+    -# Issue #202: インライン script は nonce 付きで出す（CSP の nonce 化）。
+    -# `:javascript` フィルタは生の <script> を出すので nonce が付かない。
+    -# 中身が Haml として解釈されないよう `:plain` で包む。
+    = javascript_tag(nonce: true) do
+      :plain
+        window.I18n = {};
 
     = javascript_include_tag "i18n/#{I18n.locale}"
 
     = javascript_include_tag 'application'
     = react_bundle_js_tags
 
-    :javascript
-      window.ST.jsonTranslations = #{raw JSONTranslations.get(I18n.locale)}
+    = javascript_tag(nonce: true) do
+      :plain
+        window.ST.jsonTranslations = #{raw JSONTranslations.get(I18n.locale)}
 
-    :javascript
-      $(function() {
-        if ('touchAction' in document.body.style) {
-          document.body.style.touchAction = 'manipulation';
-        } else {
-          window.FastClick.attach(document.body, { excludeNode: '^pac-'} );
-        }
-      });
+    = javascript_tag(nonce: true) do
+      :plain
+        $(function() {
+          if ('touchAction' in document.body.style) {
+            document.body.style.touchAction = 'manipulation';
+          } else {
+            window.FastClick.attach(document.body, { excludeNode: '^pac-'} );
+          }
+        });
 
     -# Disable animations on tests
     - if Rails.env.test?
-      :javascript
-        $(function() {
-          $.transit.enabled = false;
-        });
+      = javascript_tag(nonce: true) do
+        :plain
+          $(function() {
+            $.transit.enabled = false;
+          });
 
     = content_for :extra_javascript
 
-    :javascript
-      $(document).ready(function() { initialize_defaults("#{I18n.locale}"); #{yield :javascript} });
+    = javascript_tag(nonce: true) do
+      :plain
+        $(document).ready(function() { initialize_defaults("#{I18n.locale}"); #{yield :javascript} });
 
     = render 'analytics/bottom_scripts'
     = render 'layouts/noscript'

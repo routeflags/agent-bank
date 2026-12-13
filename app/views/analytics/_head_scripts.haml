@@ -1,11 +1,12 @@
-:javascript
-  function onDocumentReady(fn) {
-    if (document.attachEvent ? document.readyState === "complete" : document.readyState !== "loading"){
-      fn();
-    } else {
-      document.addEventListener('DOMContentLoaded', fn);
-    }
-  };
+= javascript_tag(nonce: true) do
+  :plain
+    function onDocumentReady(fn) {
+      if (document.attachEvent ? document.readyState === "complete" : document.readyState !== "loading"){
+        fn();
+      } else {
+        document.addEventListener('DOMContentLoaded', fn);
+      }
+    };
 
 -# Experimental Amplitude support
 = render :partial => "analytics/amplitude",

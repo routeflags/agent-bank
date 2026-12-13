@@ -808,6 +808,64 @@ document_uri=…` の 1 行に変えた。値の改行・制御文字は空白�
 1 週間観測し、違反 0 を確認してから `config.content_security_policy_report_only =
 false`）。
 
+#### nonce の土台（Issue #202、第 1 段階）
+
+- 実施日: 2026-12-13
+- 範囲: `config/initializers/content_security_policy.rb` に nonce の発行だけを入れ、
+  計測済みの 4 ページ（`/ja/`、`/ja/browse`、`/ja/listings/:id`、`/ja/login`）で
+  描画されるインライン script を `javascript_tag(nonce: true)` に置き換えた。
+  **ポリシーは Report-Only のまま**で、`unsafe-inline` / `unsafe-eval` は外して
+  いない。強制への切り替え（`content_security_policy_report_only = false`）は
+  次段階。
+- 棚卸しの道具: `ruby script/csp_inventory.rb`（`app/views` を走査して
+  `:javascript` / 属性ハンドラ / style 属性 / 生の `<script>` を Markdown で出す。
+  Rails を起動しない）。描画結果は
+  `ruby script/csp_inventory.rb --html saved/*.html` で「nonce あり / なし」を
+  ページごとに数えられる。
+
+棚卸しの実測（`app/views` 907 ファイル）:
+
+| 対象 | 着手時 | 変換後 | この Issue での扱い |
+|---|---:|---:|---|
+| Haml の `:javascript` | 99 箇所 / 79 ファイル | 83 箇所 / 70 ファイル | 16 箇所 / 9 ファイルを変換。残りは次段階 |
+| ビュー直書きの `<script>` | 13 箇所 / 9 ファイル | 11 箇所 / 7 ファイル | 計測 4 ページで出る解析タグ 2 ファイルを変換 |
+| 属性ハンドラ（`onclick=` 等） | 15 箇所 / 9 ファイル | 15 箇所 / 9 ファイル | 未着手（次段階でイベント委譲へ） |
+| style 属性 | 96 箇所（`style="` 73 / Haml の `style:` 23） | 同左 | 未着手（次段階でクラス化） |
+
+#191 の「属性ハンドラ 14 箇所」は、`app/views/landing_page/landing_page.erb:87` の
+`onload=` を数え漏れていた。機械的に数え直すと 15 箇所。
+
+nonce の実測（`spec/requests/csp_nonce_spec.rb`）:
+
+| ページ | 実行される inline `<script>` | nonce あり | nonce なし |
+|---|---:|---:|---:|
+| `/ja/` | 15 | 15 | 0 |
+| `/ja/browse` | 15 | 15 | 0 |
+| `/ja/listings/:id` | 16 | 16 | 0 |
+| `/ja/login` | 13 | 13 | 0 |
+
+レスポンスヘッダは
+`script-src 'self' 'unsafe-inline' 'unsafe-eval' 'nonce-…'`（Report-Only）。nonce は
+リクエストごとに変わり、同じレスポンス内のタグはすべて同じ値を使う。
+
+#### nonce を入れると `unsafe-inline` は効かなくなる（次の観測で注意すること）
+
+CSP3 の仕様では、ディレクティブに nonce（またはハッシュ）が 1 つでも入ると、その
+ディレクティブの `'unsafe-inline'` は**ブラウザに無視される**。したがってこの
+デプロイ後は、ポリシーを変えていなくても
+
+- nonce の付いていないインライン script（未変換の `:javascript` が残る画面）
+- `onclick=` などの属性ハンドラ（nonce では許可できない）
+
+が `[csp]` の違反行として記録されるようになる。画面は壊れない（Report-Only）が、
+違反件数は「残りの作業量」として増える。0 件という数字を「安全」と読まないこと。
+
+切り戻し（この nonce の追加だけを戻す 1 行）: `config/initializers/content_security_policy.rb`
+の `config.content_security_policy_nonce_directives = %w[script-src]` を
+コメントアウトする。ヘッダから `'nonce-…'` が消え、ブラウザは再び
+`'unsafe-inline'` を尊重するが、`javascript_tag(nonce: true)` 側は nonce が
+返らなくなるだけで壊れない。
+
 ---
 
 ## 10. 不正ログイン対策のチェック（Issue #152）

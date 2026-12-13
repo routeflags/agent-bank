@@ -1,4 +1,4 @@
-<script>
+<%= javascript_tag(nonce: true) do %>
 <% amplitudeEnabled = APP_CONFIG.amplitude_api_key.present? && (user.nil? || !user.is_admin?) %>
 <% if amplitudeEnabled %>
   (function(e,t){var n=e.amplitude||{_q:[],_iq:{}};var r=t.createElement("script")
@@ -45,4 +45,4 @@
    }
  })(window);
 
-</script>
+<% end %>

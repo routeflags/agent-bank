@@ -1,9 +1,11 @@
 = javascript_include_tag 'test/timecop'
 - now = lambda{ Time.current }
-:javascript
-  (function(){
-    var timeNow = new Date(#{ now.call.to_i * 1000 });
-    Timecop.install();
-    Timecop.travel(timeNow);
-  }).call(this);
+-# Issue #202: テスト専用だが、変換済みページで描画されるため nonce を付ける。
+= javascript_tag(nonce: true) do
+  :plain
+    (function(){
+      var timeNow = new Date(#{ now.call.to_i * 1000 });
+      Timecop.install();
+      Timecop.travel(timeNow);
+    }).call(this);
 

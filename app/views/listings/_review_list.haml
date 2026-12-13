@@ -5,8 +5,9 @@
 -# コントローラ（403）と同じメソッドでボタンを出し分ける。未ログインは
 -# ボタンではなくログイン導線を出す。
 - content_for :extra_javascript do
-  :javascript
-    window.ST.initializeReviewLikes();
+  = javascript_tag(nonce: true) do
+    :plain
+      window.ST.initializeReviewLikes();
 
 - reviews = @listing_presenter.listing_reviews
 - review_policy = Policy::ListingReviewPolicy.new(@listing, @current_user)
