@@ -44,6 +44,8 @@ rsync -az --delete \
   --exclude 'log' \
   --exclude 'public/assets' \
   --exclude 'public/webpack' \
+  --exclude 'app/assets/webpack' \
+  --exclude 'app/assets/javascripts/i18n' \
   --exclude 'public/packs' \
   --exclude '.rspec_status' \
   ./ "${HOST}:${REMOTE_DIR}/"
