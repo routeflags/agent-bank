@@ -26,7 +26,7 @@
       = t('lamprey.homepage.categories_see_all')
   - if @listing_page
     .raku-featured__slider
-      %button.raku-featured__arrow.raku-featured__arrow--prev{type: "button", "aria-label": t('lamprey.homepage.slide_prev'), onclick: "RakuFeatured.slide(-1)"} ‹
+      %button.raku-featured__arrow.raku-featured__arrow--prev{type: "button", "aria-label": t('lamprey.homepage.slide_prev'), "data-featured-slide": "-1"} ‹
       .raku-featured__scroll#raku-featured-scroll
         - @listings.each do |listing|
           = link_to listing_path(listing.url), class: "raku-featured__card", data: {created_at: (listing.created_at.respond_to?(:to_i) ? listing.created_at.to_i : 0)} do
@@ -49,7 +49,7 @@
                   -# 検索結果の `price` は Money で、`ListingItem` に `price_cents` は無い（Issue #52 で追加した判定が 500 の原因だった）。
                   - if listing.price && listing.price.to_f.positive?
                     = MoneyViewUtils.to_humanized(listing.price)
-      %button.raku-featured__arrow.raku-featured__arrow--next{type: "button", "aria-label": t('lamprey.homepage.slide_next'), onclick: "RakuFeatured.slide(1)"} ›
+      %button.raku-featured__arrow.raku-featured__arrow--next{type: "button", "aria-label": t('lamprey.homepage.slide_next'), "data-featured-slide": "1"} ›
 
       - if @listings.empty?
         .raku-featured__empty

@@ -1,6 +1,11 @@
 - target_user = @service.person
 - content_for :javascript do
-  initialize_update_profile_info_form("#{I18n.locale}","#{target_user.id.to_s}", #{@current_community.real_name_required?});
+  :plain
+    initialize_update_profile_info_form("#{I18n.locale}","#{target_user.id.to_s}", #{@current_community.real_name_required?});
+    // Issue #202: `onkeyup=` の代わりに data 属性 + 委譲リスナで処理する。
+    $(document).on('keyup', '[data-timed-input]', function() {
+      if (typeof timed_input === 'function') { timed_input(this); }
+    });
 
 -# Googleマップは不使用（計画20261012）。
 
@@ -62,7 +67,7 @@
         = icon_tag("information", ["icon-fix"])
       %small#person_street_address_description
         = t("settings.profile.location_description")
-      = form.text_field :street_address, :class => "text_field", :onkeyup => "timed_input(this)", "aria-describedby" => "person_street_address_description"
+      = form.text_field :street_address, :class => "text_field", :data => { :timed_input => true }, "aria-describedby" => "person_street_address_description"
       -# 地図表示は使用しない（計画20261012）。住所はテキスト入力のみ。
 
     -# Phone number

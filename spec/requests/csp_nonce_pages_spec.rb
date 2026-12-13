@@ -116,6 +116,9 @@ describe "CSP nonce: 変換したページの描画（Issue #202）", type: :req
       sign_in(@domain, @person)
       get "http://#{@domain}/ja/#{@person.username}/settings"
       expect_nonce_on_inline_scripts("/ja/:username/settings")
+      # 住所入力の `onkeyup=` は data 属性 + 委譲リスナへ置換した。
+      expect(response.body).not_to match(/\sonkeyup="/)
+      expect(response.body).to include('data-timed-input="true"')
     end
 
     it "Google Analytics（gtag.js）のインライン初期化" do
@@ -167,6 +170,56 @@ describe "CSP nonce: 変換したページの描画（Issue #202）", type: :req
         APP_CONFIG.admin_intercom_respond_enabled = previous_enabled
         APP_CONFIG.admin_intercom_app_id = previous_app_id
       end
+    end
+  end
+
+  # --- トップ・一覧と出品 ---
+  #
+  # トップ（`/ja/`）と一覧（`/ja/browse`）は `homepage/index.haml` を使う
+  # （`searchpage_v1` フィーチャーフラグが無い場合）。
+  describe "トップ・一覧と出品" do
+    before(:all) do
+      DatabaseCleaner.start
+
+      @domain = "csp-nonce-listings.custom.org"
+      @community = FactoryBot.create(:community, domain: @domain, use_domain: true,
+                                                 settings: { "locales" => ["ja"] })
+      @community.reload
+      @seller = FactoryBot.create(:person, username: "cspseller",
+                                          community_id: @community.id)
+      FactoryBot.create(:community_membership, person: @seller, community: @community)
+      category = FactoryBot.create(:category, community_id: @community.id)
+      # 出品フォームはカテゴリの翻訳を引くので、ja の翻訳を付けておく。
+      FactoryBot.create(:category_translation, category: category, locale: "ja",
+                                               name: "CSP カテゴリ")
+      @listing = FactoryBot.create(:listing, community_id: @community.id,
+                                              author: @seller,
+                                              title: "CSP nonce 出品")
+    end
+
+    after(:all) do
+      DatabaseCleaner.clean
+    end
+
+    it "一覧（homepage/index.haml・注目のスライダー）" do
+      get "http://#{@domain}/ja/browse"
+      expect_nonce_on_inline_scripts("/ja/browse")
+      expect(response.body).not_to match(/\son[a-z]+="/)
+      expect(response.body).to include('data-featured-slide="-1"')
+      expect(response.body).to include('data-featured-slide="1"')
+    end
+
+    it "出品詳細（タブ）" do
+      get "http://#{@domain}/ja/listings/#{@listing.id}"
+      expect_nonce_on_inline_scripts("/ja/listings/:id")
+      expect(response.body).not_to match(/\son[a-z]+="/)
+      expect(response.body).to include('data-raku-tab="features"')
+    end
+
+    it "出品作成フォーム（js_t の翻訳スクリプトを含む）" do
+      sign_in(@domain, @seller)
+      get "http://#{@domain}/ja/listings/new"
+      expect_nonce_on_inline_scripts("/ja/listings/new")
     end
   end
 

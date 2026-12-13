@@ -1,6 +1,7 @@
 - content_for :extra_javascript do
-  :javascript
-    window.ST.FromToDatePicker.setupPerDayOrNight(#{raw datepicker_per_day_or_night_setup.to_json});
+  = javascript_tag(nonce: true) do
+    :plain
+      window.ST.FromToDatePicker.setupPerDayOrNight(#{raw datepicker_per_day_or_night_setup.to_json});
 .input-daterange.input-group.clearfix#datepicker{:data => {:locale => I18n.locale, :dateformat => t("datepicker.format")}}
   .datepicker-start-wrapper
     = label_tag t("listings.listing_actions.booking_from")

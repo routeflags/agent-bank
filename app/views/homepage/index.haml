@@ -120,6 +120,16 @@
         });
       })();
 
+      // Issue #202: スライダーの矢印は `onclick=` ではなく data 属性で受け、
+      // ここ 1 箇所の委譲リスナで処理する（nonce では属性ハンドラを許可できない）。
+      document.addEventListener('click', function (e) {
+        var target = e.target;
+        if (!target || typeof target.closest !== 'function') { return; }
+        var button = target.closest('[data-featured-slide]');
+        if (!button) { return; }
+        window.RakuFeatured.slide(Number(button.getAttribute('data-featured-slide')));
+      });
+
 -# ═══════════════════════════════════════════════════════════
 -# ヒーロー/統計/カテゴリ（トップ用）— 一覧ページ(/browse)では非表示
 - unless @listing_page

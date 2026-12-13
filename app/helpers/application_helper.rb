@@ -554,7 +554,8 @@ module ApplicationHelper
   # Give an array of translation keys you need in JavaScript. The keys will be loaded and ready to be used in JS
   # with `ST.t` function
   def js_t(keys, run_js_immediately=false)
-    js = javascript_tag("ST.loadTranslations(#{JsTranslations.load(keys).to_json})")
+    # Issue #202: インライン script は nonce 付きで出す（CSP の nonce 化）。
+    js = javascript_tag("ST.loadTranslations(#{JsTranslations.load(keys).to_json})", nonce: true)
     if run_js_immediately
       js
     else

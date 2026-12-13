@@ -46,25 +46,27 @@
           = hidden_field_tag 'per_hour', '1'
         - content_for :extra_javascript do
           = js_t ["listings.listing_actions.select_one"], true
-          :javascript
-            window.ST.FromToDatePicker.setupPerHour(#{raw @listing_presenter.datepicker_per_hour_setup.to_json});
+          = javascript_tag(nonce: true) do
+            :plain
+              window.ST.FromToDatePicker.setupPerHour(#{raw @listing_presenter.datepicker_per_hour_setup.to_json});
 
       - elsif @listing_presenter.listing_unit_type.present?
         - content_for :extra_javascript do
-          :javascript
-            $("#booking-dates").validate({
-              errorPlacement: function(error, element) {
-                if (element.is("#quantity")) {
-                  error.insertAfter(".quantity-wrapper");
-                } else {
-                  error.insertAfter(element);
+          = javascript_tag(nonce: true) do
+            :plain
+              $("#booking-dates").validate({
+                errorPlacement: function(error, element) {
+                  if (element.is("#quantity")) {
+                    error.insertAfter(".quantity-wrapper");
+                  } else {
+                    error.insertAfter(element);
+                  }
                 }
+              });
+              window.ST.initializeQuantityValidation({validate: "positiveIntegers", input: "quantity", errorMessage: "#{t("errors.messages.positive_number")}" });
+              if ("#{@listing_presenter.delivery_type}" == "shipping" && #{@listing_presenter.shipping_price_additional != nil}) {
+                window.ST.initializeShippingPriceTotal(#{raw @listing_presenter.currency_opts.to_json}, '#quantity', '.delivery-price-value');
               }
-            });
-            window.ST.initializeQuantityValidation({validate: "positiveIntegers", input: "quantity", errorMessage: "#{t("errors.messages.positive_number")}" });
-            if ("#{@listing_presenter.delivery_type}" == "shipping" && #{@listing_presenter.shipping_price_additional != nil}) {
-              window.ST.initializeShippingPriceTotal(#{raw @listing_presenter.currency_opts.to_json}, '#quantity', '.delivery-price-value');
-            }
 
         .quantity-wrapper.input-group.clearfix
           .quantity-label-wrapper

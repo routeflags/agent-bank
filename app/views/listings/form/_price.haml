@@ -58,9 +58,11 @@
 
 
   - if run_js_immediately
-    :javascript
-      $('#payment_fee_info_link').click(function() { $('#payment_fee_info_content').lightbox_me({centered: true, zIndex: 1000000}); return false});
+    = javascript_tag(nonce: true) do
+      :plain
+        $('#payment_fee_info_link').click(function() { $('#payment_fee_info_content').lightbox_me({centered: true, zIndex: 1000000}); return false});
   - else
     - content_for :extra_javascript do
-      :javascript
-        $('#payment_fee_info_link').click(function() { $('#payment_fee_info_content').lightbox_me({centered: true, zIndex: 1000000}); ; return false});
+      = javascript_tag(nonce: true) do
+        :plain
+          $('#payment_fee_info_link').click(function() { $('#payment_fee_info_content').lightbox_me({centered: true, zIndex: 1000000}); ; return false});

@@ -1,8 +1,9 @@
 - content_for :extra_javascript do
-  :javascript
-    $(document).ready(function() {
-      window.ST.initialize_new_listing_form_selectors(#{raw @listing_presenter.new_listing_form.to_json});
-    });
+  = javascript_tag(nonce: true) do
+    :plain
+      $(document).ready(function() {
+        window.ST.initialize_new_listing_form_selectors(#{raw @listing_presenter.new_listing_form.to_json});
+      });
 
 -# Googleマップは不使用（計画20261012）。
 

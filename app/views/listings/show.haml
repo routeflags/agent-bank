@@ -35,6 +35,18 @@
         var name = tabs[next].getAttribute('data-raku-tab');
         if (name) { window.RakuTabs.show(name); }
       });
+      // Issue #202: `onclick=` 属性の代わりに data 属性 + 委譲リスナで処理する。
+      document.addEventListener('click', function (e) {
+        var target = e.target;
+        if (!target || typeof target.closest !== 'function') { return; }
+        var tab = target.closest('.raku-tabs__item[data-raku-tab]');
+        if (tab) { window.RakuTabs.show(tab.getAttribute('data-raku-tab')); }
+        if (target.closest('[data-lamprey-chat-open]')) {
+          if (window.LampreyChat && typeof window.LampreyChat.open === 'function') {
+            window.LampreyChat.open();
+          }
+        }
+      });
 
 - content_for :javascript do
   initialize_listing_view('#{I18n.locale}');
@@ -72,13 +84,13 @@
 
 -# ── Tabs ───────────────────────────────────────────────
 .raku-tabs{role: "tablist"}
-  %button.raku-tabs__item.is-active{type: "button", role: "tab", id: "tab-overview", "aria-selected": "true", "aria-controls": "panel-overview", tabindex: "0", "data-raku-tab": "overview", onclick: "RakuTabs.show('overview')"}= t('lamprey.listings.overview')
-  %button.raku-tabs__item{type: "button", role: "tab", id: "tab-features", "aria-selected": "false", "aria-controls": "panel-features", tabindex: "-1", "data-raku-tab": "features", onclick: "RakuTabs.show('features')"}= t('lamprey.listings.features')
-  %button.raku-tabs__item{type: "button", role: "tab", id: "tab-how_to_use", "aria-selected": "false", "aria-controls": "panel-how_to_use", tabindex: "-1", "data-raku-tab": "how_to_use", onclick: "RakuTabs.show('how_to_use')"}= t('lamprey.listings.how_to_use')
-  %button.raku-tabs__item{type: "button", role: "tab", id: "tab-reviews", "aria-selected": "false", "aria-controls": "panel-reviews", tabindex: "-1", "data-raku-tab": "reviews", onclick: "RakuTabs.show('reviews')"}
+  %button.raku-tabs__item.is-active{type: "button", role: "tab", id: "tab-overview", "aria-selected": "true", "aria-controls": "panel-overview", tabindex: "0", "data-raku-tab": "overview"}= t('lamprey.listings.overview')
+  %button.raku-tabs__item{type: "button", role: "tab", id: "tab-features", "aria-selected": "false", "aria-controls": "panel-features", tabindex: "-1", "data-raku-tab": "features"}= t('lamprey.listings.features')
+  %button.raku-tabs__item{type: "button", role: "tab", id: "tab-how_to_use", "aria-selected": "false", "aria-controls": "panel-how_to_use", tabindex: "-1", "data-raku-tab": "how_to_use"}= t('lamprey.listings.how_to_use')
+  %button.raku-tabs__item{type: "button", role: "tab", id: "tab-reviews", "aria-selected": "false", "aria-controls": "panel-reviews", tabindex: "-1", "data-raku-tab": "reviews"}
     = t('lamprey.listings.reviews')
     %span.raku-tabs__count (#{@listing.comments_count})
-  %button.raku-tabs__item{type: "button", role: "tab", id: "tab-related", "aria-selected": "false", "aria-controls": "panel-related", tabindex: "-1", "data-raku-tab": "related", onclick: "RakuTabs.show('related')"}= t('lamprey.listings.related_skills')
+  %button.raku-tabs__item{type: "button", role: "tab", id: "tab-related", "aria-selected": "false", "aria-controls": "panel-related", tabindex: "-1", "data-raku-tab": "related"}= t('lamprey.listings.related_skills')
 
 -# ── Category visual（Issue #117: 色ブロック＋英字ラベル＋絵文字） ──
 -# 色・英字・絵文字の定義は HomepageHelper#listing_category_visual に一元化し、
@@ -265,7 +277,7 @@
           = t('listings.edit_links.edit_listing')
       - if logged_in?
         - if chat_enabled
-          %button.raku-cta-btn.raku-cta-btn--primary{type: "button", onclick: "window.LampreyChat && window.LampreyChat.open()"}
+          %button.raku-cta-btn.raku-cta-btn--primary{type: "button", "data-lamprey-chat-open": "true"}
             = t('lamprey.listings.use_skill')
         - else
           = link_to initiate_order_path(listing_id: @listing.id), class: "raku-cta-btn raku-cta-btn--primary" do
