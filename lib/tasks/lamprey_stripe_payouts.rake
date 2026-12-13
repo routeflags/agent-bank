@@ -107,6 +107,81 @@ namespace :lamprey do
         puts "StripePayoutJob を再投入しました（transaction_id=#{transaction_id} community_id=#{community_id}）"
         puts "チャージバック・返金が続いている場合は payout 側で再び差し止められます"
       end
+      desc "送金の差し止めと再開を本番データで一度だけ確認するドリル（STEP=status|block|resume、既定 dry-run）"
+      task :drill, %i[transaction_id community_id] => :environment do |_task, args|
+        transaction_id = args[:transaction_id].to_s.strip
+        community_id = args[:community_id].to_s.strip
+        step = ENV["STEP"].to_s.strip
+
+        if transaction_id.empty? || community_id.empty? || step.empty?
+          abort "[lamprey:stripe:payout:drill] transaction_id community_id STEP を指定してください" \
+                "（STEP=status / block / resume）"
+        end
+
+        unless StripeService::PayoutDrill::STEPS.include?(step)
+          abort "[lamprey:stripe:payout:drill] STEP=#{step} は未対応です（STEP=status / block / resume）"
+        end
+
+        payment = StripePayment.find_by(transaction_id: transaction_id, community_id: community_id)
+        if payment.nil?
+          abort "[lamprey:stripe:payout:drill] 支払いが見つかりません" \
+                "（transaction_id=#{transaction_id} community_id=#{community_id}）"
+        end
+
+        writable_step = step != "status"
+        dry_run = !writable_step || ENV["CONFIRM"] != "1"
+
+        puts "対象: transaction_id=#{payment.transaction_id} community_id=#{payment.community_id}"
+        puts "status=#{payment.status} dispute_status=#{payment.dispute_status.inspect} " \
+             "payout_blocked_at=#{payment.payout_blocked_at} payout_failed_at=#{payment.payout_failed_at}"
+        puts "stripe_charge_id=#{payment.stripe_charge_id} stripe_transfer_id=#{payment.stripe_transfer_id}"
+        puts "送金予定: #{StripeService::API::API.payments.payout_run_at(payment) || '即時'}"
+
+        begin
+          summary = StripeService::PayoutDrill.run!(
+            payment,
+            step: step,
+            dry_run: dry_run,
+            run_now: ENV["RUN_NOW"] == "1"
+          )
+        rescue StripeService::PayoutDrill::UnsafeState => e
+          abort "[lamprey:stripe:payout:drill] 中止: #{e.message}"
+        end
+
+        if summary.dry_run
+          puts "[DRY RUN] 合成するイベント: #{summary.step}（event_id=#{summary.event_id || '—'}）"
+          if writable_step
+            puts "実行するには CONFIRM=1 を付けて再実行してください"
+            puts "STEP=resume で実際に送金するには RUN_NOW=1 も付けてください"
+          end
+          next
+        end
+
+        payment.reload
+        puts "合成したイベント: #{summary.event_id}"
+
+        case step
+        when "block"
+          puts "差し止め: payout_blocked_at=#{payment.payout_blocked_at} " \
+               "reason=#{payment.payout_blocked_reason.inspect}"
+          puts "支払い状態: status=#{payment.status} stripe_transfer_id=#{payment.stripe_transfer_id.inspect}"
+          puts "次は STEP=resume CONFIRM=1 で再開を確認してください"
+        when "resume"
+          puts "再開ジョブの予定: #{summary.run_at || '即時'}"
+          if summary.payout_run
+            puts "送金: status=#{payment.status} stripe_transfer_id=#{payment.stripe_transfer_id.inspect} " \
+                 "transfered_at=#{payment.transfered_at}"
+            if payment.payout_failed_at.present?
+              puts "送金失敗: payout_error=#{payment.payout_error.inspect}"
+              puts "原因を直したあと lamprey:stripe:payout:retry で再実行してください"
+            end
+          else
+            puts "RUN_NOW=1 を付けると、この場で送金まで実行します（実際の資金移動）"
+          end
+        end
+
+        puts "差し止め・失敗中の一覧は lamprey:stripe:payout:status で確認できます"
+      end
     end
   end
 end

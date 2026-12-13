@@ -103,6 +103,21 @@ Transfer / Payout が既に存在しないか確認する。
 4. 再実行後も `payout_blocked_at` が残る場合は、webhook が届いているか
    （`stripe_webhook_events`）と `dispute_status` を確認する。
 
+## 本番での検証（Issue #177）
+
+本番（live モード）の Stripe には dispute を起票する手段がない（テスト用 dispute は
+test mode 専用）。そのため本番確認は、dispute と同じ形のイベントを
+`WebhookHandler` に渡すドリルで行う。
+
+```bash
+STEP=status bin/rails 'lamprey:stripe:payout:drill[42,1]'
+STEP=block  CONFIRM=1 bin/rails 'lamprey:stripe:payout:drill[42,1]'
+STEP=resume CONFIRM=1 bin/rails 'lamprey:stripe:payout:drill[42,1]'
+```
+
+手順・事前確認・切り戻し・記録項目は `documents/guides/stripe_payout_verification.md`
+にまとめてある。
+
 ## 未検証（Stripe test mode）
 
 このリポジトリのローカル `.env` には **live キー**（`pk_live_` / `rk_live_`）しかなく、
