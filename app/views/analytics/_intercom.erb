@@ -1,8 +1,9 @@
-<script>
+<%# Issue #202: 生の <script> は nonce 付きの javascript_tag に置き換える %>
+<%= javascript_tag(nonce: true) do %>
 (function(){
   onDocumentReady(function() {
     ST.analytics.initIntercom('<%= app_id %>');
   });
 })();
-</script>
+<% end %>
 

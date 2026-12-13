@@ -85,8 +85,9 @@
   = stylesheet_link_tag "react_page/styles", "sections-bundle"
 
   / Detect if JS is enabled.
-  :javascript
-    document.documentElement.className += ' js-enabled';
+  = javascript_tag(nonce: true) do
+    :plain
+      document.documentElement.className += ' js-enabled';
 
   = csrf_meta_tag
 
@@ -119,24 +120,26 @@
     = yield
 
   -# Initialize global I18n variable and load translations there
-  :javascript
-    window.I18n = {};
+  = javascript_tag(nonce: true) do
+    :plain
+      window.I18n = {};
 
   = javascript_include_tag "i18n/#{I18n.locale}"
 
   = javascript_include_tag 'application_reactpage.js'
 
   - # FF doesn't support touch-action: manipulation
-  :javascript
-    document.onreadystatechange = function () {
-      if (document.readyState === "complete") {
-        if ('touchAction' in document.body.style) {
-          document.body.style.touchAction = 'manipulation';
-        } else {
-          window.FastClick.attach(document.body, { excludeNode: '^pac-'} );
+  = javascript_tag(nonce: true) do
+    :plain
+      document.onreadystatechange = function () {
+        if (document.readyState === "complete") {
+          if ('touchAction' in document.body.style) {
+            document.body.style.touchAction = 'manipulation';
+          } else {
+            window.FastClick.attach(document.body, { excludeNode: '^pac-'} );
+          }
         }
       }
-    }
 
   = render 'layouts/noscript'
   = render 'layouts/body_script'

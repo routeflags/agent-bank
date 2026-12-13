@@ -89,59 +89,60 @@
               %br/
 
 - content_for :markdown_help_javascript do
-  :javascript
-    (function() {
-      var $trigger = $('#markdown-popup-link');
-      var $dialog = $('#markdown-help-popup');
-      var FOCUSABLE = 'a[href], area[href], button, input, select, textarea, iframe, [tabindex]:not([tabindex="-1"])';
-      var TRAP_NS = 'keydown.markdownHelpA11y';
+  = javascript_tag(nonce: true) do
+    :plain
+      (function() {
+        var $trigger = $('#markdown-popup-link');
+        var $dialog = $('#markdown-help-popup');
+        var FOCUSABLE = 'a[href], area[href], button, input, select, textarea, iframe, [tabindex]:not([tabindex="-1"])';
+        var TRAP_NS = 'keydown.markdownHelpA11y';
 
-      function focusableInDialog() {
-        return $dialog.find(FOCUSABLE).filter(':visible');
-      }
-
-      // Tab / Shift+Tab をダイアログ内で循環させる（aria-modal="true" の前提を
-      // キーボード操作でも満たすため）。
-      function keepFocusInside(e) {
-        if (e.which !== 9) { return; }
-        var $focusable = focusableInDialog();
-        if (!$focusable.length) { e.preventDefault(); return; }
-        var first = $focusable[0];
-        var last = $focusable[$focusable.length - 1];
-
-        // ダイアログ本体（tabindex="-1"）にフォーカスがあるときは、
-        // 先頭／末尾へ明示的に送る（ダイアログは body の末尾に移動されるため、
-        // そのまま Tab を押すとダイアログの外へ抜けてしまう）。
-        if (e.target === $dialog[0]) {
-          e.preventDefault();
-          (e.shiftKey ? last : first).focus();
-        } else if (e.shiftKey && e.target === first) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && e.target === last) {
-          e.preventDefault();
-          first.focus();
+        function focusableInDialog() {
+          return $dialog.find(FOCUSABLE).filter(':visible');
         }
-      }
 
-      $trigger.on('click', function() {
-        // Esc での閉じは lightbox_me の既定動作（closeEsc: true）が受け持つ。
-        // onLoad / onClose でフォーカスだけをここで面倒にする。
-        $dialog.lightbox_me({
-          centered: true,
-          zIndex: 1000000,
-          onLoad: function() {
-            $dialog.on(TRAP_NS, keepFocusInside);
-            $dialog.focus();
-          },
-          onClose: function() {
-            $dialog.off(TRAP_NS);
-            $trigger.focus();
+        // Tab / Shift+Tab をダイアログ内で循環させる（aria-modal="true" の前提を
+        // キーボード操作でも満たすため）。
+        function keepFocusInside(e) {
+          if (e.which !== 9) { return; }
+          var $focusable = focusableInDialog();
+          if (!$focusable.length) { e.preventDefault(); return; }
+          var first = $focusable[0];
+          var last = $focusable[$focusable.length - 1];
+
+          // ダイアログ本体（tabindex="-1"）にフォーカスがあるときは、
+          // 先頭／末尾へ明示的に送る（ダイアログは body の末尾に移動されるため、
+          // そのまま Tab を押すとダイアログの外へ抜けてしまう）。
+          if (e.target === $dialog[0]) {
+            e.preventDefault();
+            (e.shiftKey ? last : first).focus();
+          } else if (e.shiftKey && e.target === first) {
+            e.preventDefault();
+            last.focus();
+          } else if (!e.shiftKey && e.target === last) {
+            e.preventDefault();
+            first.focus();
           }
+        }
+
+        $trigger.on('click', function() {
+          // Esc での閉じは lightbox_me の既定動作（closeEsc: true）が受け持つ。
+          // onLoad / onClose でフォーカスだけをここで面倒にする。
+          $dialog.lightbox_me({
+            centered: true,
+            zIndex: 1000000,
+            onLoad: function() {
+              $dialog.on(TRAP_NS, keepFocusInside);
+              $dialog.focus();
+            },
+            onClose: function() {
+              $dialog.off(TRAP_NS);
+              $trigger.focus();
+            }
+          });
+          return false;
         });
-        return false;
-      });
-    })();
+      })();
 
 - if defined?(run_js_immediately) && run_js_immediately
   = yield :markdown_help_javascript

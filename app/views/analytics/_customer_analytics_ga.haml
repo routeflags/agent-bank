@@ -1,10 +1,12 @@
+-# Issue #202: 外部から読み込む gtag.js は src 付きなので nonce は要らない。
+-# インラインの初期化だけを nonce 付きの javascript_tag にする。
 :plain
   <!-- Google tag (gtag.js) -->
   <script async src="https://www.googletagmanager.com/gtag/js?id=#{google_analytics_key}"></script>
-  <script>
+= javascript_tag(nonce: true) do
+  :plain
     window.dataLayer = window.dataLayer || [];
     function gtag(){dataLayer.push(arguments);}
     gtag('js', new Date());
 
     gtag('config', '#{google_analytics_key}');
-  </script>
