@@ -2,11 +2,12 @@
   initialize_give_feedback_form("#{I18n.locale}","#{t('error_messages.testimonials.you_must_select_a_grade')}","#{t('error_messages.testimonials.you_must_explain_not_neutral_feedback')}");
 
 - content_for :extra_javascript do
-  :javascript
-    ST.initializeRadioButtons({
-      buttons: [".js-positive-radio-button", ".js-negative-radio-button"],
-      input: ".js-testimonial-grade"
-    });
+  = javascript_tag(nonce: true) do
+    :plain
+      ST.initializeRadioButtons({
+        buttons: [".js-positive-radio-button", ".js-negative-radio-button"],
+        input: ".js-testimonial-grade"
+      });
 .centered-section.testimonial-form
   %h2= t(".give_feedback_to", person: PersonViewUtils.person_display_name_for_type(transaction.other_party(@current_user), "first_name_only"))
   %p= t(".this_will_be_shown_in_profile", :person => PersonViewUtils.person_display_name_for_type(transaction.other_party(@current_user), "first_name_only"))

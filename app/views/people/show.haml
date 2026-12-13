@@ -232,5 +232,6 @@
 
 -# ── Original profile content (preserved) ────────────────
 - content_for :extra_javascript do
-  :javascript
-    window.ST.initializeFollowButtons();
+  = javascript_tag(nonce: true) do
+    :plain
+      window.ST.initializeFollowButtons();

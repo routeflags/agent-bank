@@ -292,6 +292,66 @@ describe "CSP nonce: 変換したページの描画（Issue #202）", type: :req
     end
   end
 
+  # --- アカウント ---
+  describe "アカウント" do
+    before(:all) do
+      DatabaseCleaner.start
+
+      @domain = "csp-nonce-account.custom.org"
+      @community = FactoryBot.create(:community, domain: @domain, use_domain: true,
+                                                 settings: { "locales" => ["ja"] })
+      @community.reload
+      @person = FactoryBot.create(:person, username: "cspaccount",
+                                          community_id: @community.id)
+      FactoryBot.create(:community_membership, person: @person, community: @community)
+      @other = FactoryBot.create(:person, username: "cspother",
+                                         community_id: @community.id)
+      FactoryBot.create(:community_membership, person: @other, community: @community)
+    end
+
+    after(:all) do
+      DatabaseCleaner.clean
+    end
+
+    it "プロフィール（people/show）" do
+      get "http://#{@domain}/ja/#{@person.username}"
+      expect_nonce_on_inline_scripts("/ja/:username")
+    end
+
+    it "招待（invitations/new）" do
+      sign_in(@domain, @person)
+      get "http://#{@domain}/ja/invitations/new"
+      expect_nonce_on_inline_scripts("/invitations/new")
+    end
+
+    it "MCP 設定（settings/mcp）" do
+      sign_in(@domain, @person)
+      # `/settings/mcp` は本人の URL へリダイレクトするので、その先を開く。
+      get "http://#{@domain}/ja/#{@person.username}/settings/mcp"
+      expect_nonce_on_inline_scripts("/:username/settings/mcp")
+    end
+
+    it "フィードバック（testimonials/new）" do
+      conversation = FactoryBot.create(:conversation, community: @community)
+      FactoryBot.create(:participation, conversation: conversation, person: @person,
+                                        is_starter: true)
+      FactoryBot.create(:participation, conversation: conversation, person: @other,
+                                        is_starter: false)
+      tx = FactoryBot.create(:transaction,
+                             community: @community,
+                             listing: FactoryBot.create(:listing, community_id: @community.id,
+                                                                   author: @other),
+                             starter: @person,
+                             listing_author: @other,
+                             conversation: conversation,
+                             current_state: :confirmed)
+
+      sign_in(@domain, @person)
+      get "http://#{@domain}/ja/#{@person.username}/messages/#{tx.id}/feedbacks/new"
+      expect_nonce_on_inline_scripts("/messages/:id/feedbacks/new")
+    end
+  end
+
   # --- 管理画面（admin2） ---
   #
   # `app/views/admin2/**` は画面数が多く、設定値で描画が変わる画面も多い。ここでは

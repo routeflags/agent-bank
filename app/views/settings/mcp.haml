@@ -1,6 +1,7 @@
 - content_for :extra_javascript do
-  :javascript
-    window.ST.initializeMcpConnect();
+  = javascript_tag(nonce: true) do
+    :plain
+      window.ST.initializeMcpConnect();
 
 - content_for :title_header do
   %h1
