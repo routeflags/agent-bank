@@ -932,21 +932,27 @@ script をバンドルへ出す（または別ファイル化する）必要が�
 | `homepage/_custom_filters`・`homepage/_price_filter`・`homepage/_location_bar` | 3 | `homepage/_filters.haml` はどこからも render されておらず、描画経路が無い（削除候補） |
 | `listings/form/_location`・`listings/form/_destination` | 2（属性ハンドラ） | 参照が無く描画経路が無い（削除候補） |
 | `confirm_conversations/confirm` | 1 | この環境の community では `paid` 状態の取引を作れず、`in_valid_pre_state?` が常に false で 302 になる。描画を再現できない |
-| `transactions/new` | 1 | 画面自体が 500（`TransactionsController` の before_action が `process.process` を Array に対して呼ぶ既存の不具合） |
+| `transactions/new` | 1 | Issue #206 で画面の 500（`TransactionsController` の before_action が `process.process` を Array に対して呼ぶ不具合）を直したので、描画はできる。このファイルのインライン script の nonce 化がまだ（未検証） |
 | `layouts/mercury.html.erb` | 1 | 廃止した WYSIWYG（Mercury）のレイアウト。管理者でログインしても `/editor/*` が 404 で描画を再現できない（Issue #197） |
 | `analytics/_customer_analytics_ga` の gtag.js 読み込み | 1 | `src` 付きの外部 script。nonce は不要（外部オリジンの許可は `script-src` 側の話で、未対応） |
 | `admin2/advanced/custom_scripts` のエディタ初期化 | 1 | `custom_script_enabled? && !Rails.env.test?` のためテスト中は描画されない。ページ（200）は確認したが、このブロックの描画は未確認 |
 
-##### この段階で見つかった既存の不具合（この Issue では直していない）
+##### この段階で見つかった既存の不具合（Issue #206 で修正済み）
+
+5 画面とも Issue #206 で直した。回帰は `spec/requests/admin2_settings_pages_spec.rb`
+と `spec/requests/transactions_new_spec.rb` が見る。
 
 - `/ja/admin/general/privacy`・`/ja/admin/users/user-rights`:
-  `build_customization_with_defaults` が未定義で 500。
+  `build_customization_with_defaults` が未定義で 500。→ 呼び出し側と同じ
+  `Admin2::AdminBaseController` に移した。
 - `/ja/admin/users/signup-and-login`: view が参照する `@community_customization`
-  をコントローラが設定しておらず 500。
-- `/ja/transactions/new`: 上記の 500。
+  をコントローラが設定しておらず 500。→ 基底クラスの before_action で用意する。
+- `/ja/transactions/new`: 上記の 500。→ 取引プロセスを持たない出品は
+  取引を開始できない旨を返すようにした。
 - `/ja/admin/payment-system/paypal`: Stripe だけが provisioned の状態で開くと
   `order_permission_action` が locals に無く 500（PayPal も provisioned なら
-  描画できる）。
+  描画できる）。→ 常に渡すようにした（PayPal だけのときの Stripe のページも
+  同じ理由で 500 だったので合わせて直した）。
 
 ##### 次にやること
 
