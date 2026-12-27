@@ -758,7 +758,7 @@ DNS のレコード追加（さくらのDNS）だけはオーナー作業。VPS 
 
 | 項目 | 決定 |
 |---|---|
-| 言語 | Go 1.27（`go.mod` の go ディレクティブは 1.27.4） |
+| 言語 | Go 1.27（`go.mod` の go ディレクティブは 1.27.5。初回 CI の govulncheck が 1.27.4 の net/http・encoding/json の既知脆弱性を指摘したため上げた） |
 | 実行形 | 単一バイナリ（`CGO_ENABLED=0`）。`gcr.io/distroless/static-debian12:nonroot` に置く（CA 証明書入り・シェル無し・nonroot） |
 | 待受 | `PORT`（既定 8080）。§6.1 の compose と一致させる |
 | サブコマンド | `gateway serve`（既定）/ `gateway migrate` / `gateway healthcheck` / `gateway hash-password` / `gateway version`（`cleanup` は M2 以降） |
