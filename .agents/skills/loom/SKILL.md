@@ -1,13 +1,13 @@
 ---
 name: loom
-description: textloom 統合 CLI `loom` で HTML / Twig / Markdown を安全に編集・検証・変換する。表の編集、リンクの修正、本文の置換、Markdown からの生成、規格・リンク切れの検証に使う。既定はプレビューで、`--write` を付けたときだけ書き込む。
+description: textloom 統合 CLI `loom` で HTML / Twig / Markdown を安全に編集・検証・変換する。表の編集、リンクの修正・追加、本文の置換、Markdown からの生成、規格・リンク切れ・JSON-LD の検証、ログのエントリ化・時間窓・抽出に使う。既定はプレビューで、`--write` を付けたときだけ書き込む。
 ---
 
 # loom（textloom 統合 CLI）
 
-**正本は `.github/skills/loom/SKILL.md`**（`loom skill install --to .` が配布。259 行）。
-層は 6 つ: `md`（Markdown 変換）/ `table`（HTML・Twig の表編集）/ `text`（文字列置換・`<a>` 編集）/
-`check`（検証）/ `find`（変更せず探す）/ `skill`（このスキル自体の配布）。
+**正本は `.github/skills/loom/SKILL.md`**（`loom skill install --to .` が配布。292 行）。
+層は 7 つ: `md`（Markdown 変換）/ `table`（HTML・Twig の表編集）/ `text`（文字列置換・`<a>` 編集）/
+`check`（検証）/ `find`（変更せず探す）/ `log`（ログの機械的な解析。読取専用）/ `skill`（このスキル自体の配布）。
 
 ## 守ること
 
