@@ -47,6 +47,13 @@ rsync -az --delete \
   --exclude 'app/assets/webpack' \
   --exclude 'app/assets/javascripts/i18n' \
   --exclude 'public/packs' \
+  --exclude 'public/system' \
+  --exclude 'client/app/i18n' \
+  --exclude 'client/app/routes' \
+  --exclude '.sass-cache' \
+  --exclude 'REVISION' \
+  --exclude 'ansible/.vault_pass' \
+  --exclude 'ansible/inventory/group_vars/all/vault.yml' \
   --exclude '.rspec_status' \
   ./ "${HOST}:${REMOTE_DIR}/"
 

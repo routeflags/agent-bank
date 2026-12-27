@@ -39,12 +39,19 @@
     # DATABASE_URL より database.yml を優先するため本番が開発 DB を向く。
     # REVISION: 下で書く「稼働 commit」。除外しないと rsync --delete が
     # 毎回消してしまい、changed が 0 にならない。
+    # public/system（upload 先。実体は named volume）と生成物（app/assets/webpack・
+    # i18n・client/app/routes・.sass-cache）はサーバー側に残す。
+    # ansible の秘密（.vault_pass / vault.yml）はリポジトリから配らない。
     rsync_exclude_args: >-
       --exclude .git --exclude .delta --exclude .env
       --exclude config/database.yml --exclude REVISION
       --exclude node_modules --exclude client/node_modules
       --exclude vendor/bundle --exclude tmp --exclude log
       --exclude public/assets --exclude public/webpack --exclude public/packs
+      --exclude app/assets/webpack --exclude app/assets/javascripts/i18n
+      --exclude client/app/i18n --exclude client/app/routes
+      --exclude public/system --exclude .sass-cache
+      --exclude ansible/.vault_pass --exclude ansible/inventory/group_vars/all/vault.yml
       --exclude .rspec_status
     # .env に入れる非秘密のキー。値はここ（変数）が正本。
     managed_env:
