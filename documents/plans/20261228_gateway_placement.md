@@ -3,7 +3,8 @@
 - 作成日: 2026-12-28
 - 対象: `chatgpt.rakuichi-rakumon.jp` に置く **MCP ゲートウェイの配置**（DNS / Caddy / compose / Ansible / `.env` / バックアップ / 監視 / カットオーバー）
 - ゲートウェイの**アプリ実装は別タスク**（別リポジトリ・別デプロイ）。この文書は agent-bank 側の配置だけを扱う
-- 仕様の正本: ec-cube-ai-chat-assistant42 リポジトリの `Documents/GATEWAY_IMPLEMENTATION_PLAN.md`（§14.4 が本配置の決定）。プラグイン側の店舗 MCP（`/mcp` + OAuth）は 1.4.1 以降が前提
+- 仕様の正本: ec-cube-ai-chat-assistant42 リポジトリの `Documents/GATEWAY_IMPLEMENTATION_PLAN.md`（§14.4 が本配置の決定、§10.1 が検証の 3 層）。プラグイン側の店舗 MCP（`/mcp` + OAuth）は
+  **1.5.0 以降**が前提（11 ツール・`orders.write`・`termsAcknowledged`・`mcp_enabled`）
 - 決定済み（オーナー / 前スレッド回答）: 本番 origin `https://chatgpt.rakuichi-rakumon.jp`、この VPS（`rakuichi-rakumon.jp` / `153.126.189.79`）に Docker サービスとして同居、Caddy は独立ブロック、`lamprey` ネットワークに追加、DNS は A `chatgpt` → `153.126.189.79`、`GATEWAY_BASE_URL` は公開後固定、**実装言語は Go（クリーンアーキテクチャー、§17）**
 
 ---
@@ -37,10 +38,14 @@
 | プロトコル | Stateless Streamable HTTP（JSON 応答）。`GET /mcp` は 405、`OPTIONS /mcp` は 204。**SSE は使わない**（`flush_interval` 不要） |
 | ボディ | `/mcp` は最大 256 KiB。受付 `application/json` と `application/octet-stream` |
 | タイムアウト | 店舗への外向きは接続 3 秒 / 全体 15 秒。応答 1 MiB 上限 |
+| ツールカタログ | プラグイン 1.5.0 の **11 ツール**（商品 7 + 注文履歴 2 + 注文 2）。`prepare_order` / `place_order` を含む。必要スコープは各ツールの `_meta.securitySchemes` で示し、`tools/list` は接続のスコープに関係なく 11 ツールを返す |
+| スコープ | `catalog.read`（商品 7）/ `orders.read`（注文履歴 2）/ `orders.write`（注文 2）。店舗 OAuth にも同じ名前で要求する |
+| 店舗へのヘッダ | 店舗 `POST <store>/mcp` の全リクエストに `X-Ec-Cube-Client: gateway`（店舗の注文レポートで `channel = mcp_gateway` に集計） |
+| テナント要件 | プラグイン **1.5.0 以降**。Discovery の `termsAcknowledged: true` が必須、店舗が MCP を停止（`mcp_enabled = 0`）すると Discovery・`/mcp`・OAuth がすべて 404 `{"error":"mcp_disabled"}` → 登録拒否／定期再確認で `suspended` |
 | DB | PostgreSQL 15+。テーブル 9 種。トークンは SHA-256 ハッシュ、店舗トークンは暗号化（鍵 32 バイト） |
 | 環境変数 | `GATEWAY_BASE_URL`, `DATABASE_URL`, `TOKEN_ENCRYPTION_KEY`, `OPENAI_APPS_CHALLENGE_TOKEN`, `TRUSTED_PROXY_CIDRS`, `AUDIT_RETENTION_DAYS`（ほか管理用） |
 | ヘルス | `GET /healthz` → 200（DB 接続確認を含む。詳細は返さない） |
-| 監査 | 90 日保持。本文とトークンはログに残さない |
+| 監査 | 90 日保持。本文とトークンはログに残さない。例外は `place_order` 成功時の `order_no` で、`audit_logs.order_no` に記録する（引数・本文・PII は記録しない） |
 
 ---
 
@@ -603,6 +608,7 @@ gateway_audit_retention_days: 90
 | 中規模 | 20,000 件/日 | 約 550〜630 MB |
 
 - `tenants` / `connections` / `access_tokens` / `refresh_tokens` は件数が少なく無視できる。
+- 1.5.0 で `audit_logs.order_no` が増えるが、`place_order` の成功行だけに入る任意列なので行サイズへの影響は軽微。
 - WAL（既定 `max_wal_size=1GB`）と vacuum の余裕。実測は `SELECT pg_size_pretty(pg_database_size('gateway'));`。
 - 保持期限の掃除（認可の一時データ 1 時間、期限切れトークン 30 日、監査 90 日）が
   動いていれば上限は上記の範囲に収まる。
@@ -616,6 +622,8 @@ gateway_audit_retention_days: 90
 1. ゲートウェイのイメージが GHCR にあり、単体で `/healthz` が 200（別タスク）。
 2. §15 の未決事項（少なくとも Q1・Q2・Q3）が決まっている。
 3. `gateway_image_tag` / イメージ名 / ポート（8080）が実装に一致している。
+4. ゲートウェイの埋め込みカタログが**プラグイン 1.5.0 の 11 ツール**（`orders.write` を含む）で、契約テストが通っている。
+5. テナント候補の店舗が**プラグイン 1.5.0 以降**（`termsAcknowledged` あり）。`www.thch-vape.shop` は現在 1.1.2 なので 1.5.0 へ更新してから登録する（§17.4・§17.5）。
 
 ### 13.2 手順（順序を守る）
 
@@ -673,6 +681,10 @@ sudo_run docker compose -f compose.production.yaml exec gateway-db \
   psql -U gateway -d gateway -c 'select version();'
 ```
 
+3 層の検証手順（① モック店舗の自動テスト → ② 実 EC-CUBE 1.5.0 との結合 → ③ 公開 URL +
+実機 ChatGPT）は仕様 `GATEWAY_IMPLEMENTATION_PLAN.md` §10.1 が正本。上のコマンドは入口
+（層 2 の前半）を抜いたもの。
+
 ### 13.4 ロールバック
 
 1. 実装のコミットを戻して `ansible-playbook playbooks/app.yml`（caddy が再作成され
@@ -695,6 +707,7 @@ sudo_run docker compose -f compose.production.yaml exec gateway-db \
   秘密を渡さないのはその前提でもある（ゲートウェイが漏れても DB の資格情報は
   コンテナ内に無い）。最小権限を詰めるなら §6.5 の分離。
 - **`/healthz` は公開**（認証なし）。情報を返さない実装を守る（仕様）。
+- **監査ログの例外は `place_order` 成功時の `order_no` だけ**（1.5.0）。引数・応答本文・会員情報・PII は記録しない。
 - **レート制限・CORS・CSRF はゲートウェイ側**（仕様 §8）。Caddy は素通しするので、
   実装側の防御が直接公開される。IP のハッシュ化・本文をログに出さないことも含む。
 - **`Caddy` のアクセスログ（JSON）には URL とステータスが残る。** 本文とトークンは
@@ -738,6 +751,18 @@ sudo_run docker compose -f compose.production.yaml exec gateway-db \
 | `script/deploy_production.sh` | `pull gateway` を追加 |
 | `ansible/README.md` | 13 章 / 18 章に追記 |
 | `documents/guides/domain_setup.md` | DNS 事業者の記述を修正（任意） |
+
+ゲートウェイ側（`routeflags/agent-bank-gateway`）の 1.5.0 対応（§17）:
+
+| ファイル | 変更 |
+|---|---|
+| `internal/adapter/catalog/tool-catalog.json` | プラグイン 1.5.0 の `openai-plugin/tool-catalog.json`（11 ツール）へ差し替え |
+| `internal/domain/scope.go` | `orders.write` を追加 |
+| `internal/adapter/store/mcp.go` | 店舗 `POST /mcp` に `X-Ec-Cube-Client: gateway` を付与 |
+| `internal/adapter/postgres/migrations/0001_init.sql` | `audit_logs.order_no text` を追加 |
+| `internal/usecase/`（M3/M4） | `termsAcknowledged: true` 必須、404 `mcp_disabled` → `suspended`、`place_order` 成功時の `order_no` 記録 |
+
+テナント側（オーナー / 店舗）: `www.thch-vape.shop` のプラグインを 1.1.2 → **1.5.0 以降**へ更新してから登録する（1.4.x は `termsAcknowledged` が無く掲載対象外）。
 
 DNS のレコード追加（さくらのDNS）だけはオーナー作業。VPS と `.env` への秘密の
 記入も運用者（オーナー）が行う。
@@ -819,29 +844,38 @@ agent-bank-gateway/                  # 別リポジトリ（routeflags/agent-ban
 ファイルしか埋め込めないため、`internal/adapter/catalog/` と
 `internal/adapter/postgres/migrations/` に置く。
 
+`tool-catalog.json` は**プラグイン 1.5.0 の `openai-plugin/tool-catalog.json`（11 ツール、
+`prepare_order` / `place_order` を含む）のコピー**。手で編集しない。1.4.1 の 9 ツールの
+ままだと契約テストと注文ツールで落ちる。
+
 ### 17.4 ドメインの要点
 
 - **値オブジェクト**
   - `StoreURL`: 構築時に正規化（スキーム・ホストを小文字化、既定ポート除去）し、`https` のみ・ポート 443 のみ・クエリ / フラグメント / userinfo 禁止・IP リテラル禁止・パスは保持。`Origin()` を持ち、`GATEWAY_BASE_URL` と origin が一致するテナントを拒否（仕様 D13）。
-  - `Scope`: `catalog.read` / `orders.read` の 2 値だけを定義（`orders.write` は型に含めない）。
+  - `Scope`: `catalog.read` / `orders.read` / `orders.write` の 3 値だけを定義。
   - `Token`: 平文は発行時に 1 回だけ返し、保存は `TokenHash`（SHA-256 の 16 進）。
-- **エンティティ**: `Tenant`（`pending` / `active` / `suspended`）、`Connection`（`active` / `needs_reauth` / `revoked`、スコープ、店舗トークンは暗号文のまま保持）、`OAuthClient`、`AuthRequest`（10 分・1 回限り）、`StoreAuthFlow` / `PendingConnection`（10 分）、`AuditLog`。
-- **不変条件**: 1 接続 = 1 テナント = 1 クライアント。`Tenant` が `active` でなければ認可も `tools/call` も拒否。リフレッシュの再利用を検出したら接続ごと失効。
-- **ドメインエラー**: `ErrNotFound` / `ErrExpired` / `ErrReplay` / `ErrInvalidScope` / `ErrTenantSuspended` / `ErrConsentDenied` / `ErrInvalidToken` / `ErrStoreUnavailable`。HTTP / JSON-RPC への写像は delivery の表で行う。
+- **エンティティ**: `Tenant`（`pending` / `active` / `suspended`）、`Connection`（`active` / `needs_reauth` / `revoked`、スコープ、店舗トークンは暗号文のまま保持）、`OAuthClient`、`AuthRequest`（10 分・1 回限り）、`StoreAuthFlow` / `PendingConnection`（10 分）、`AuditLog`（`place_order` 成功時のみ `order_no` を持つ。引数・本文・PII は持たない）。
+- **不変条件**: 1 接続 = 1 テナント = 1 クライアント。`Tenant` が `active` でなければ
+  認可も `tools/call` も拒否。リフレッシュの再利用を検出したら接続ごと失効。テナントに
+  できるのはプラグイン 1.5.0 以降の店舗だけで、Discovery の `termsAcknowledged: true` を
+  必須にする。`mcp_enabled = 0`（404 `mcp_disabled`）は登録拒否、定期再確認では
+  `suspended`。
+- **ドメインエラー**: `ErrNotFound` / `ErrExpired` / `ErrReplay` / `ErrInvalidScope` / `ErrTenantSuspended` / `ErrConsentDenied` / `ErrInvalidToken` / `ErrStoreUnavailable` / `ErrTermsNotAcknowledged` / `ErrMCPDisabled`。HTTP / JSON-RPC への
+  写像は delivery の表で行う。
 
 ### 17.5 ユースケースとポート
 
 | ユースケース | 主な流れ | 主なポート |
 |---|---|---|
-| `tenant.Register` / `VerifyOwnership` / `Approve` / `Suspend` / `Recheck` | 事務。所有確認は `StoreMCPClient.ToolsList` で `serverInfo.name == "ec-mcp"` と 9 ツール名を確認 | `TenantRepo`, `StoreMCPClient`, `StoreOAuthClient`, `TokenCipher`, `Clock` |
-| `authorize.Start` | `/oauth/authorize` の検証（`client_id`・`redirect_uri` 完全一致・`scope`・PKCE S256・`resource`）→ `auth_requests` 保存 | `ClientRepo`, `AuthRequestRepo`, `Clock` |
+| `tenant.Register` / `VerifyOwnership` / `Approve` / `Suspend` / `Recheck` | 事務。所有確認は `StoreMCPClient.ToolsList` で `serverInfo.name == "ec-mcp"` と **11 ツール名**（1.5.0）を確認。Discovery の `termsAcknowledged: true` を必須にし、`false` と 404 `mcp_disabled` は登録拒否、定期再確認では `suspended` | `TenantRepo`, `StoreMCPClient`, `StoreOAuthClient`, `TokenCipher`, `Clock` |
+| `authorize.Start` | `/oauth/authorize` の検証（`client_id`・`redirect_uri` 完全一致・`scope` が `catalog.read` / `orders.read` / `orders.write` の範囲・PKCE S256・`resource`）→ `auth_requests` 保存 | `ClientRepo`, `AuthRequestRepo`, `Clock` |
 | `authorize.ToStore` | 店舗 URL の照合（active テナントのみ）→ 店舗 `/authorize` への 302 URL を組み立てる → `store_auth_flows` | `TenantRepo`, `StoreAuthFlowRepo`, `StoreOAuthClient` |
 | `authorize.StoreCallback` | `state` / `iss` 検証 → 店舗 `/token` で交換 → `pending_connections` → 同意画面 | `StoreAuthFlowRepo`, `PendingConnectionRepo`, `StoreOAuthClient`, `TokenCipher` |
 | `authorize.Consent` | 許可なら `connections` を作り認可コードを発行して ChatGPT へ 302（`iss` 付き）。拒否は `error=access_denied` | `PendingConnectionRepo`, `ConnectionRepo`, `AuthRequestRepo` |
 | `token.Exchange` | PKCE 検証・コード 60 秒・1 回限り・再利用で接続失効 → アクセス（1 時間）/リフレッシュ（30 日・回転） | `AuthRequestRepo`, `ConnectionRepo`, `TokenRepo` |
 | `token.Refresh` / `Revoke` | 回転と再利用検出。失効は店舗 `/revoke` をベストエフォート | `TokenRepo`, `ConnectionRepo`, `StoreOAuthClient` |
 | `client.Register` | DCR（公開クライアント・redirect_uri 制限・10 回/時/IP・総数上限） | `ClientRepo`, `RateLimiter` |
-| `mcp.Handle` | 認証 → メソッド分岐。`tools/call` のみスコープ検査 → 店舗トークン取得（期限切れなら refresh）→ `StoreMCPClient.CallTool` → 監査 | `TokenRepo`, `ConnectionRepo`, `TenantRepo`, `StoreMCPClient`, `ToolCatalog`, `AuditRepo`, `Clock` |
+| `mcp.Handle` | 認証 → メソッド分岐（`tools/list` は 11 ツール）。`tools/call` のみスコープ検査（`catalog.read` / `orders.read` / `orders.write`）→ 店舗トークン取得（期限切れなら refresh）→ `StoreMCPClient.CallTool`（`X-Ec-Cube-Client: gateway`）→ 監査（`place_order` 成功時は `order_no`） | `TokenRepo`, `ConnectionRepo`, `TenantRepo`, `StoreMCPClient`, `ToolCatalog`, `AuditRepo`, `Clock` |
 | `admin.*` / `cleanup.Run` | 接続の一覧・失効、監査検索、期限切れ行の削除 | 各 Repo |
 
 ポート（`usecase/port.go`）は `TenantRepo` / `ClientRepo` / `ConnectionRepo` /
@@ -861,12 +895,13 @@ agent-bank-gateway/                  # 別リポジトリ（routeflags/agent-ban
   - SSRF 対策は**カスタム `DialContext`**: `net.Resolver` で解決 → 全アドレスを `netip.Addr` で判定（loopback / private / link-local / CGNAT `100.64.0.0/10` / multicast / unspecified `0.0.0.0/8` / ULA `fc00::/7` / IPv4-mapped `::ffff:0:0/96` を拒否）→ 解決した IP に固定して `tls.Dialer`（`ServerName = host`）。
   - `http.Client` は `CheckRedirect: func(...) error { return http.ErrUseLastResponse }`、`Timeout: 15s`、`net.Dialer.Timeout: 3s`、応答は `io.LimitReader(resp.Body, 1<<20)`。`Resolver` と `Dialer` を差し替え可能にして SSRF 行列を単体テストする。
   - 証明書検証は標準のまま（`InsecureSkipVerify` は使わない）。
+  - 店舗 `POST <store>/mcp` には常に `X-Ec-Cube-Client: gateway` を付ける（1.5.0 D14。無いと店舗の注文レポートが `mcp_direct` になる）。
 - **暗号（`adapter/crypto`）**
   - 店舗トークン: AES-256-GCM（`crypto/aes` + `cipher.NewGCM`）。保存形式は `kid || nonce(12B) || ciphertext` を base64。`TOKEN_ENCRYPTION_KEY` は `kid:base64(32B)`（将来はカンマ区切りで複数鍵、先頭が現行）。
   - トークン: `crypto/rand` 32 バイト → 64 文字の 16 進。ハッシュは SHA-256 の 16 進。
   - 管理者パスワード: `golang.org/x/crypto/argon2`（PHC 文字列 `$argon2id$v=19$m=...,t=...,p=...$salt$hash`）。`gateway hash-password` で生成。
 - **ツールカタログ（`adapter/catalog`）**
-  - `tool-catalog.json` を `go:embed` して読み込み。`_meta.securitySchemes` による必要スコープの判定は usecase の `Scope` で行う。
+  - `tool-catalog.json`（プラグイン 1.5.0 の 11 ツール）を `go:embed` して読み込み。`_meta.securitySchemes` による必要スコープの判定は usecase の `Scope`（`catalog.read` / `orders.read` / `orders.write`）で行う。
 - **時計 / 乱数 / ID** は interface にして、テストでは固定値・連番を差し込む。
 
 ### 17.7 HTTP の境界（`delivery/http`）
@@ -913,12 +948,12 @@ CMD ["serve"]
 | 種別 | 対象 | 手段 |
 |---|---|---|
 | Unit（domain） | StoreURL の正規化・SSRF 分類・スコープ・状態遷移 | table-driven の `go test`。`net/netip` の行列（`127.0.0.1`, `10.0.0.1`, `172.16.0.1`, `192.168.1.1`, `169.254.169.254`, `100.64.0.1`, `0.0.0.0`, `::1`, `fc00::1`, `::ffff:127.0.0.1`, マルチキャスト） |
-| Unit（usecase） | 認可・同意・トークン交換・回転・再利用検出・停止・MCP 分岐 | インメモリのフェイクポート |
+| Unit（usecase） | 認可・同意・トークン交換・回転・再利用検出・停止・MCP 分岐、`orders.write` のスコープ検査、`termsAcknowledged: false` と 404 `mcp_disabled` の拒否／`suspended`、`place_order` 成功時の `order_no` | インメモリのフェイクポート |
 | Adapter（postgres） | リポジトリ・トランザクション・条件付き UPDATE（コード消費の単一性） | 使い捨ての Postgres（Docker / 一時スキーマ） |
 | HTTP（delivery） | メタデータ・401 + `WWW-Authenticate`・405・OPTIONS/CORS・HTML エスケープ・CSRF・レート制限 | `net/http/httptest` |
 | SSRF | 解決後に private 等を拒否・IP 固定・リダイレクト不追従・応答 1 MiB 上限 | フェイクの `Resolver` / `Dialer` |
-| Contract | `tool-catalog.json` とプラグイン `ProductToolDefinition`（9 ツール）の一致 | プラグイン側が書き出した JSON と突き合わせ（別リポジトリ） |
-| Integration | モック店舗（OAuth + MCP）で認可〜refresh〜revoke、店舗エラー・タイムアウト、テナント停止 | `httptest.Server` のモック店舗 |
+| Contract | 埋め込み `tool-catalog.json` とプラグイン 1.5.0 の `openai-plugin/tool-catalog.json` の完全一致（**11 ツール**の name / title / description / inputSchema / annotations / `_meta.securitySchemes` とサーバー `instructions`） | プラグイン側は `php bin/export-tool-catalog.php --check` でも固定（別リポジトリ） |
+| Integration | モック店舗（OAuth + MCP）で認可〜refresh〜revoke、`X-Ec-Cube-Client: gateway` ヘッダ、`audit_logs.order_no`、店舗エラー・タイムアウト、テナント停止 | `httptest.Server` のモック店舗 |
 | 静的 | `gofmt` / `go vet ./...` / `govulncheck ./...`、ユニットは `-race` | CI |
 
 ### 17.10 M0 の範囲と配置の関係
@@ -928,14 +963,18 @@ CMD ["serve"]
 §13.3 のうち `/healthz`・TLS 証明書・apex の回帰は先に確認できる。OAuth メタデータ・
 `401 + WWW-Authenticate`・`GET /mcp` の 405 などの検証は M1〜M2 の完了後に通る。
 M1 以降は同じコンテナ・同じイメージタグの更新で入る（`gateway_image_tag` を上げる
-だけ）。管理画面は M3。
+だけ）。管理画面は M3。M1 の `tools/list` は 1.5.0 の 11 ツール。
+
+検証は仕様 `GATEWAY_IMPLEMENTATION_PLAN.md` §10.1 の 3 層に従う: 層 1 = モック店舗での
+自動テスト（`go test -race ./...`）、層 2 = 実 EC-CUBE 1.5.0 との結合、層 3 = 公開 URL +
+実機 ChatGPT（M6）。
 
 ---
 
 ## 18. 参考
 
 - 仕様の正本: ec-cube-ai-chat-assistant42 `Documents/GATEWAY_IMPLEMENTATION_PLAN.md`
-  （特に §3 エンドポイント、§4 データモデル、§8 セキュリティ要件、§14.4 配置先）
+  （特に §3 エンドポイント、§4 データモデル、§8 セキュリティ要件、§10.1 検証の 3 層、§14.4 配置先）
 - [documents/guides/domain_setup.md](../guides/domain_setup.md) — ドメイン・DNS・HTTPS の既存手順
 - [ansible/README.md](../../ansible/README.md) — 13 章 アプリ反映、14 章 実行順序、18 章 未対応事項
 - [documents/ops/secret_handling.md](../ops/secret_handling.md) — 秘密の置き場所と禁止事項
