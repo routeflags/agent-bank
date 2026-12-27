@@ -21,7 +21,7 @@
 | 6 | 監視 | compose healthcheck に `/healthz`（DB 接続確認込み）、`app.yml` に `https://chatgpt.…/healthz` の 200 検証を追加 | 既存にメトリクス基盤は無い（同じ前提を維持） |
 | 7 | バックアップ | `script/gateway_db_backup.sh`（`pg_dump` → gzip）を新設し、既存 cron に 1 行追加。KEEP=30 | 失うと全 ChatGPT 接続が再認可になる。MySQL の 18:00 の 10 分後に回す |
 | 8 | Ansible | `app.yml`: managed_env / required_env_keys / `pull gateway` / **Caddyfile 差分時の caddy 再作成** | 現状の穴（§2.4）: rsync で変えた Caddyfile は caddy が古い inode を掴んだまま |
-| 9 | 管理画面 | 同一オリジンの `/admin`（別認証）を想定。IP 制限はゲートウェイ側か Caddy かは未決（§15 Q3） | 別ホストにすると Caddy ブロックと証明書がもう 1 組増える |
+| 9 | 管理 UI | **持たない**（`/admin` 配下は 404）。テナント登録・承認・停止、接続失効、監査閲覧、クリーンアップは operator CLI（`tenant` / `connection` / `audit` / `cleanup`、§17.11） | HTTP の管理画面を公開しないので攻撃面と Caddy ブロックが増えない |
 | 10 | 実装 | **Go（クリーンアーキテクチャー）**。単一バイナリ・distroless・`gateway healthcheck`（§17） | 仕様 §12 #1 の未決（TS + Fastify 推奨）を置き換える。メモリとイメージが小さい |
 
 ---
@@ -34,7 +34,7 @@
 |---|---|
 | 実装言語 | Go（クリーンアーキテクチャー、§17）。仕様 §12 #1 の未決を確定 |
 | 公開 URL | `https://chatgpt.rakuichi-rakumon.jp/mcp`（固定）。`GATEWAY_BASE_URL` は `https://chatgpt.rakuichi-rakumon.jp`。Host ヘッダから組み立てない |
-| 公開パス | `/.well-known/oauth-protected-resource`（＋ `/mcp`）、`/.well-known/oauth-authorization-server`、`/.well-known/openai-apps-challenge`、`/oauth/*`（authorize / store/callback / store/consent / token / revoke / register / client.json）、`/mcp`、`/healthz`、管理用 API / 画面 |
+| 公開パス | `/.well-known/oauth-protected-resource`（＋ `/mcp`）、`/.well-known/oauth-authorization-server`、`/.well-known/openai-apps-challenge`、`/oauth/*`（authorize / store/callback / store/consent / token / revoke / register / client.json）、`/mcp`、`/healthz` |
 | プロトコル | Stateless Streamable HTTP（JSON 応答）。`GET /mcp` は 405、`OPTIONS /mcp` は 204。**SSE は使わない**（`flush_interval` 不要） |
 | ボディ | `/mcp` は最大 256 KiB。受付 `application/json` と `application/octet-stream` |
 | タイムアウト | 店舗への外向きは接続 3 秒 / 全体 15 秒。応答 1 MiB 上限 |
@@ -43,7 +43,8 @@
 | 店舗へのヘッダ | 店舗 `POST <store>/mcp` の全リクエストに `X-Ec-Cube-Client: gateway`（店舗の注文レポートで `channel = mcp_gateway` に集計） |
 | テナント要件 | プラグイン **1.5.0 以降**。Discovery の `termsAcknowledged: true` が必須、店舗が MCP を停止（`mcp_enabled = 0`）すると Discovery・`/mcp`・OAuth がすべて 404 `{"error":"mcp_disabled"}` → 登録拒否／定期再確認で `suspended` |
 | DB | PostgreSQL 15+。テーブル 9 種。トークンは SHA-256 ハッシュ、店舗トークンは暗号化（鍵 32 バイト） |
-| 環境変数 | `GATEWAY_BASE_URL`, `DATABASE_URL`, `TOKEN_ENCRYPTION_KEY`, `OPENAI_APPS_CHALLENGE_TOKEN`, `TRUSTED_PROXY_CIDRS`, `AUDIT_RETENTION_DAYS`（ほか管理用） |
+| 環境変数 | `GATEWAY_BASE_URL`, `DATABASE_URL`, `TOKEN_ENCRYPTION_KEY`, `OPENAI_APPS_CHALLENGE_TOKEN`, `TRUSTED_PROXY_CIDRS`, `AUDIT_RETENTION_DAYS`, `CORS_ALLOWED_ORIGINS`, `RUN_MIGRATIONS`（ほか `PORT`）。管理画面用の資格情報は無い |
+| 管理操作 | HTTP の管理画面は持たない（`/admin` 配下はどのメソッドも 404）。テナント登録・承認・停止・再確認、接続の一覧・失効、監査閲覧、クリーンアップは operator CLI（§17.11） |
 | ヘルス | `GET /healthz` → 200（DB 接続確認を含む。詳細は返さない） |
 | 監査 | 90 日保持。本文とトークンはログに残さない。例外は `place_order` 成功時の `order_no` で、`audit_logs.order_no` に記録する（引数・本文・PII は記録しない） |
 
@@ -403,13 +404,12 @@ volumes:
 | `GATEWAY_POSTGRES_PASSWORD` | DB ロール `gateway` のパスワード | VPS で `openssl rand -hex 32`（**16 進**。URL に埋め込むため `%`・`/`・`$` を避ける） | `ALTER ROLE` + `.env` + gateway 再作成（§9.4） |
 | `GATEWAY_TOKEN_ENCRYPTION_KEY` | 店舗トークンの暗号化鍵（32 バイト）+ 鍵 ID | VPS で `printf 'k1:%s\n' "$(openssl rand -base64 32)"`。形式は実装と合わせる（鍵 ID を前置き） | 鍵 ID を増やして再暗号化（仕様 §4）。`.env` に新旧を並べる形式にするかは実装側と合意 |
 | `OPENAI_APPS_CHALLENGE_TOKEN` | `/.well-known/openai-apps-challenge` の平文 | OpenAI の提出画面で提示される値。未設定なら 404（実装仕様） | 審査ごとに差し替え |
-| `GATEWAY_ADMIN_USER` / `GATEWAY_ADMIN_PASSWORD_HASH` | 管理画面の管理者（argon2id の PHC 文字列。`gateway hash-password` で生成） | 手元で生成して VPS の `.env` へ | ハッシュを差し替えて recreate |
 | `GATEWAY_IMAGE_TAG` | 取得するイメージのタグ | `vars.yml` の `gateway_image_tag` から ansible が書く | リリースごと |
 | `GATEWAY_BASE_URL` | origin 固定 | ansible（`https://chatgpt.{{ app_domain }}`） | **公開後は変更不可** |
 | `TRUSTED_PROXY_CIDRS` | 信頼するプロキシ | ansible（§5.2） | ネットワーク変更時 |
 | `AUDIT_RETENTION_DAYS` | 監査ログ保持（既定 90） | ansible | ポリシー変更時 |
 
-- **手入力が要るのは秘密の 4〜5 行だけ**（表の 1〜4 行目）。残りは `app.yml` の
+- **手入力が要るのは秘密の 3 行だけ**（表の 1〜3 行目）。残りは `app.yml` の
   `managed_env` が `.env` に書く（`lineinfile` は無い行を末尾に足す）。
 - 秘密を書くときは `ssh` で入って `vi` などで編集する。**シェル変数に代入しない・
   `bash -x` で作業しない**（`AGENTS.md`「7. 秘密情報の扱い」）。
@@ -444,7 +444,6 @@ ls -l .env                       # -rw------- を確認
 | `GATEWAY_POSTGRES_PASSWORD` | `sudo docker compose exec gateway-db psql -U gateway -d gateway -c "ALTER ROLE gateway PASSWORD '<新>'"` → `.env` を更新 → `up -d --force-recreate gateway`（`gateway-db` は再作成不要。`POSTGRES_PASSWORD` は初回初期化にしか効かない） |
 | `GATEWAY_TOKEN_ENCRYPTION_KEY` | 仕様の鍵 ID 方式に従い、新鍵を追加 → 再暗号化 → 旧鍵を外す。旧鍵を失うと保存済み店舗トークンが復号できず、全接続が再認可になる |
 | `OPENAI_APPS_CHALLENGE_TOKEN` | `.env` 更新 → `up -d --force-recreate gateway` |
-| `GATEWAY_ADMIN_PASSWORD_HASH` | 新しいハッシュを `.env` に書いて `up -d --force-recreate gateway`（管理画面からのパスワード変更は初回は設けない） |
 
 `.env` は `app.yml` が 1 世代だけ `.env.bak` に退避する。より古い値は残らないので、
 ローテーション前後に控えが必要なら別途保管する。
@@ -489,8 +488,6 @@ gateway_audit_retention_days: 90
        - GATEWAY_POSTGRES_PASSWORD
        - GATEWAY_TOKEN_ENCRYPTION_KEY
        - OPENAI_APPS_CHALLENGE_TOKEN
-       - GATEWAY_ADMIN_USER
-       - GATEWAY_ADMIN_PASSWORD_HASH
    ```
 
    `required_env_keys` の assert は `lineinfile` より**前**に走るので、`.env` への
@@ -564,7 +561,19 @@ gateway_audit_retention_days: 90
 - 世代数を 30 にする理由: DB を失うと全 ChatGPT 接続が再認可になる（店舗トークンが
   暗号化保存のみ）。
 
-### 10.4 その他
+### 10.4 保持期限の掃除（`gateway cleanup`）
+
+`serve` からの定期実行は無い（`gateway cleanup` は別プロセス）。日次の cron を追加する（例: 03:40。18:00 のバックアップ・日曜 04:30 の ClamAV と重ねない）:
+
+```cron
+40 3 * * * root cd {{ app_dir }} && docker compose -f compose.production.yaml exec -T gateway /gateway cleanup >> /var/log/agent-bank/gateway-cleanup.log 2>&1
+```
+
+- 削除するのは期限切れの認可一時データ・アクセス/リフレッシュトークン・`AUDIT_RETENTION_DAYS` より古い監査ログ・終了したレートカウンタの窓。出力は表ごとの件数だけ（秘密・行の値は出さない）。終了コードは 0/1/2。
+- `roles/backup` の `agent-bank-backup.cron.j2` に追加し、ログは `roles/malware/templates/logrotate-agent-bank.j2` の対象（`gateway-cleanup.log`）にも足す。
+- `docker compose exec` は `gateway` が起動している必要がある。再起動直後を避け 03:40 に置く。
+
+### 10.5 その他
 
 - `ansible/README.md` の「13. アプリ反映」「18. 実態と違うまま残した点」に、
   ゲートウェイのサービス・pull・バックアップを追記する。
@@ -620,7 +629,7 @@ gateway_audit_retention_days: 90
 ### 13.1 前提
 
 1. ゲートウェイのイメージが GHCR にあり、単体で `/healthz` が 200（別タスク）。
-2. §15 の未決事項（少なくとも Q1・Q2・Q3）が決まっている。
+2. §15 の未決事項（Q1〜Q3 は決定済み）が決まっている。
 3. `gateway_image_tag` / イメージ名 / ポート（8080）が実装に一致している。
 4. ゲートウェイの埋め込みカタログが**プラグイン 1.5.0 の 11 ツール**（`orders.write` を含む）で、契約テストが通っている。
 5. テナント候補の店舗が**プラグイン 1.5.0 以降**（`termsAcknowledged` あり）。`www.thch-vape.shop` は現在 1.1.2 なので 1.5.0 へ更新してから登録する（§17.4・§17.5）。
@@ -630,10 +639,11 @@ gateway_audit_retention_days: 90
 | # | 作業 | 場所 | 確認 |
 |---|---|---|---|
 | 1 | A `chatgpt` → `153.126.189.79` を追加 | さくらのDNS | `dig +short chatgpt.rakuichi-rakumon.jp @1.1.1.1` |
-| 2 | `.env` に秘密を追記（§9.3） | VPS | `grep -cE '^(GATEWAY_POSTGRES_PASSWORD|GATEWAY_TOKEN_ENCRYPTION_KEY|OPENAI_APPS_CHALLENGE_TOKEN|GATEWAY_ADMIN_USER|GATEWAY_ADMIN_PASSWORD_HASH)=' .env` が 5（値は見ない） |
+| 2 | `.env` に秘密を追記（§9.3） | VPS | `grep -cE '^(GATEWAY_POSTGRES_PASSWORD|GATEWAY_TOKEN_ENCRYPTION_KEY|OPENAI_APPS_CHALLENGE_TOKEN)=' .env` が 3（値は見ない） |
 | 3 | GHCR の読み取り用の認証を置く（private の場合） | VPS | `/root/.docker/config.json` が存在（中身は見ない） |
 | 4 | 実装（compose / Caddyfile / ansible）を反映 | リポジトリ | `--check` → 本体（`--diff` は付けない） |
 | 5 | 検証（§13.3） | 手元 / VPS | 全部通る |
+| 6 | テナント登録・承認（§13.4） | VPS / オーナー | `tenant list` に登録した店舗が `active` で出る |
 
 ```bash
 # 4 の実行（既存の流れどおり）
@@ -685,7 +695,27 @@ sudo_run docker compose -f compose.production.yaml exec gateway-db \
 実機 ChatGPT）は仕様 `GATEWAY_IMPLEMENTATION_PLAN.md` §10.1 が正本。上のコマンドは入口
 （層 2 の前半）を抜いたもの。
 
-### 13.4 ロールバック
+### 13.4 テナント登録と承認（operator CLI）
+
+カットオーバー後のテナント追加は HTTP の管理画面ではなく、VPS 上の operator CLI で行う（§17.11）。`tenant register` は店舗へ通信せず `pending` で保存し、`tenant approve` が最初の疎通（Discovery と `/mcp` の所有確認）になる。
+
+```bash
+# VPS 上（docker を実行できる権限。sudo が要る場合は root シェルで実行する）
+cd /opt/agent-bank
+docker compose -f compose.production.yaml exec -T gateway \
+  /gateway tenant register --url https://www.thch-vape.shop --name 店舗名 < /path/to/connection-token
+docker compose -f compose.production.yaml exec -T gateway /gateway tenant list
+docker compose -f compose.production.yaml exec -T gateway /gateway tenant show <id>
+# オーナーが tenant show の店舗 URL と規約確認を確認してから承認する
+docker compose -f compose.production.yaml exec -T gateway /gateway tenant approve <id> --by <operator>
+docker compose -f compose.production.yaml exec -T gateway /gateway audit list --limit 20
+```
+
+- 接続トークンは標準入力から渡す（値は引数・シェル変数・履歴に載せない）。`sudo_run` は標準入力を sudo のパスワードに使うため、`sudo` が要る場合は `sudo -i` で root シェルに入ってから実行する。
+- `tenant approve` が失敗したときは状態を変えず、stderr に理由コード（`mcp_disabled` / `terms_acknowledged` / `store_unavailable` / `ownership`）が出る。未承認テナントにはゲートウェイは一切通信しない。
+- `connection list <tenant-id>` / `connection revoke <id>`、`tenant recheck [<id>]`、`tenant suspend <id>` も同じ経路（§17.11）。
+
+### 13.5 ロールバック
 
 1. 実装のコミットを戻して `ansible-playbook playbooks/app.yml`（caddy が再作成され
    `chatgpt.…` ブロックが消える）。
@@ -707,6 +737,7 @@ sudo_run docker compose -f compose.production.yaml exec gateway-db \
   秘密を渡さないのはその前提でもある（ゲートウェイが漏れても DB の資格情報は
   コンテナ内に無い）。最小権限を詰めるなら §6.5 の分離。
 - **`/healthz` は公開**（認証なし）。情報を返さない実装を守る（仕様）。
+- **HTTP の管理画面は無い**（`/admin` 配下はどのメソッドも 404）。管理操作は operator CLI を VPS 上で実行し、管理用の資格情報は持たない（§17.11）。
 - **監査ログの例外は `place_order` 成功時の `order_no` だけ**（1.5.0）。引数・応答本文・会員情報・PII は記録しない。
 - **レート制限・CORS・CSRF はゲートウェイ側**（仕様 §8）。Caddy は素通しするので、
   実装側の防御が直接公開される。IP のハッシュ化・本文をログに出さないことも含む。
@@ -724,8 +755,8 @@ sudo_run docker compose -f compose.production.yaml exec gateway-db \
 | # | 論点 | 提案（既定） | 決める人 |
 |---|---|---|---|
 | Q1 | イメージの置き場と名前。GHCR の package を private にするか public にするか | `ghcr.io/routeflags/agent-bank-gateway`・**private**・読み取り PAT を `/root/.docker/config.json` に置く | 実装（リポジトリ名）/ オーナー（private か） |
-| Q2 | ゲートウェイの待受ポートと、管理画面の公開範囲 | `8080`。管理画面は同一オリジンの `/admin`（別認証）。IP 制限はゲートウェイ側で行う | 実装 |
-| Q3 | 管理画面の管理者の渡し方 | `.env` の `GATEWAY_ADMIN_USER` / `GATEWAY_ADMIN_PASSWORD_HASH`（argon2id）。管理画面からのパスワード変更は初回は設けない | 実装 |
+| Q2 | ゲートウェイの待受ポートと、管理画面の公開範囲 | **決定（2026-12-28）**: `8080`。HTTP の管理画面は作らない（`/admin` 配下は 404） | オーナー（決定済み） |
+| Q3 | 管理画面の管理者の渡し方 | **決定（2026-12-28）**: HTTP 管理画面は廃止し、管理画面用の資格情報は持たない。操作は operator CLI（§17.11） | オーナー（決定済み） |
 | Q4 | `mem_limit` の初期値と見直し | `gateway: 128m` / `gateway-db: 192m`。M0 と M6 で `docker stats` を実測して確定 | オーナー（承認）/ 実測は実装 |
 | Q5 | ネットワークを分けるか | 既定は合意どおり `lamprey`。最小権限を優先するなら専用ブリッジ（§6.5） | オーナー |
 | Q6 | `TRUSTED_PROXY_CIDRS` の固定 | `172.18.0.0/16` を `vars.yml` に置く（ipam 固定はしない） | オーナー（現状で可か） |
@@ -742,25 +773,27 @@ sudo_run docker compose -f compose.production.yaml exec gateway-db \
 |---|---|
 | `compose.production.yaml` | `gateway` / `gateway-db` サービス、`gateway_pgdata` ボリューム（§6） |
 | `Caddyfile` | `chatgpt.{$APP_DOMAIN:localhost}` ブロック（§5.1） |
-| `.env.example` | `GATEWAY_*` キーと説明（値は空） |
+| `.env.example` | `GATEWAY_*` キーと説明（値は空。管理画面用のキーは置かない） |
 | `ansible/inventory/group_vars/all/vars.yml` | `gateway_image_tag` / `gateway_trusted_proxy_cidrs` / `gateway_audit_retention_days` |
 | `ansible/playbooks/app.yml` | managed_env / required_env_keys / pull / Caddyfile 差分検出 / healthz 検証 |
 | `ansible/roles/backup/defaults/main.yml` | `gateway_backup_keep` |
-| `ansible/roles/backup/templates/agent-bank-backup.cron.j2` | gateway DB のダンプ行 |
+| `ansible/roles/backup/templates/agent-bank-backup.cron.j2` | gateway DB のダンプ行と `gateway cleanup` の日次行（§10.4） |
+| `ansible/roles/malware/templates/logrotate-agent-bank.j2` | `gateway-cleanup.log` を対象に追加 |
 | `script/gateway_db_backup.sh` | 新規 |
 | `script/deploy_production.sh` | `pull gateway` を追加 |
 | `ansible/README.md` | 13 章 / 18 章に追記 |
 | `documents/guides/domain_setup.md` | DNS 事業者の記述を修正（任意） |
 
-ゲートウェイ側（`routeflags/agent-bank-gateway`）の 1.5.0 対応（§17）:
+ゲートウェイ側（`routeflags/agent-bank-gateway`）は M1〜M5 と Issue #1〜#17 を実装済み（作業ブランチ `feat/gateway-m1-m5`、owner 承認待ち）。1.5.0 対応の主な箇所:
 
 | ファイル | 変更 |
 |---|---|
 | `internal/adapter/catalog/tool-catalog.json` | プラグイン 1.5.0 の `openai-plugin/tool-catalog.json`（11 ツール）へ差し替え |
 | `internal/domain/scope.go` | `orders.write` を追加 |
 | `internal/adapter/store/mcp.go` | 店舗 `POST /mcp` に `X-Ec-Cube-Client: gateway` を付与 |
-| `internal/adapter/postgres/migrations/0001_init.sql` | `audit_logs.order_no text` を追加 |
+| `internal/adapter/postgres/migrations/0004_audit_order_no.sql` | `audit_logs.order_no text` を追加 |
 | `internal/usecase/`（M3/M4） | `termsAcknowledged: true` 必須、404 `mcp_disabled` → `suspended`、`place_order` 成功時の `order_no` 記録 |
+| `internal/cli/` / `internal/usecase/operator.go` | operator CLI（§17.11）に置き換え。HTTP の `/admin` と管理画面用の資格情報は削除（owner 決定 2026-12-28） |
 
 テナント側（オーナー / 店舗）: `www.thch-vape.shop` のプラグインを 1.1.2 → **1.5.0 以降**へ更新してから登録する（1.4.x は `termsAcknowledged` が無く掲載対象外）。
 
@@ -777,7 +810,7 @@ DNS のレコード追加（さくらのDNS）だけはオーナー作業。VPS 
 仕様 §12 #1 の「実装言語・スタック（未決）」は **Go + クリーンアーキテクチャー**
 に決めた（オーナー決定）。この節は、配置設計（§1〜§16）と噛み合う範囲で、
 ゲートウェイ側リポジトリの実装の形を定める。実装そのものは別リポジトリ
-（`routeflags/agent-bank-gateway`。初期スキャフォールドと M0 を実装済み）。
+（`routeflags/agent-bank-gateway`。M0〜M5・Issue #1〜#17 を実装済み、作業ブランチ `feat/gateway-m1-m5`、owner 承認待ち）。
 
 ### 17.1 言語・実行形
 
@@ -786,7 +819,8 @@ DNS のレコード追加（さくらのDNS）だけはオーナー作業。VPS 
 | 言語 | Go 1.27（`go.mod` の go ディレクティブは 1.27.5。初回 CI の govulncheck が 1.27.4 の net/http・encoding/json の既知脆弱性を指摘したため上げた） |
 | 実行形 | 単一バイナリ（`CGO_ENABLED=0`）。`gcr.io/distroless/static-debian12:nonroot` に置く（CA 証明書入り・シェル無し・nonroot） |
 | 待受 | `PORT`（既定 8080）。§6.1 の compose と一致させる |
-| サブコマンド | `gateway serve`（既定）/ `gateway migrate` / `gateway healthcheck` / `gateway hash-password` / `gateway version`（`cleanup` は M2 以降） |
+| サブコマンド | `gateway serve`（既定）/ `gateway migrate` / `gateway healthcheck` / `gateway version` / `gateway hash-password`（汎用ユーティリティ）/ operator CLI（`tenant` / `connection` / `audit` / `cleanup`、§17.11） |
+| 管理操作 | HTTP の管理画面は持たない（`/admin` 配下は 404）。VPS 上で `docker compose exec gateway /gateway ...`（または root 実行）を使う |
 | 依存 | 標準ライブラリ中心。追加は `github.com/jackc/pgx/v5`（+ `pgxpool`）と `golang.org/x/crypto`（argon2）だけ |
 | 外部フレームワークを入れない理由 | エンドポイントは 13 本。標準の `net/http`（Go 1.22+ の `GET /path` パターン）、`html/template`、`log/slog`、`crypto/*`、`net/netip` で足りる。依存を減らすことが仕様 §8 のサプライチェーン要件にも合う |
 
@@ -800,6 +834,8 @@ flowchart LR
   A2["adapter/store（店舗 OAuth / MCP）"] --> U
   A3["adapter/crypto / clock / rand / catalog"] --> U
   C["cmd/gateway（composition root）"] --> D
+  C --> CLI["cli（operator CLI）"]
+  CLI --> U
   C --> A1
   C --> A2
   C --> A3
@@ -809,6 +845,7 @@ flowchart LR
 - **adapter はポートの実装**。`postgres` / `store` / `crypto` は `usecase` が定義した interface を満たす。SQL・HTTP・鍵形式などの都合を内側に漏らさない。
 - **delivery は HTTP の都合だけ**を扱う（パース・認証ヘッダ・ステータス・JSON-RPC の封筒）。業務判断は usecase に置く。
 - **composition root は `cmd/gateway/main.go`**。設定読込・マイグレーション・DI・HTTP サーバ起動・シグナル処理を行う。
+- **operator CLI も composition root から usecase を呼ぶ**。`internal/cli` が引数を解釈し、`OperatorService` / `CleanupService` を呼ぶ（§17.11）。
 - トランザクション境界は **usecase**（`TxManager.WithinTx(ctx, func(r Repos) error)`）。adapter はトランザクションを跨がない。
 
 ### 17.3 ディレクトリ構成（ゲートウェイ側リポジトリ）
@@ -823,10 +860,11 @@ agent-bank-gateway/                  # 別リポジトリ（routeflags/agent-ban
 │   │   └── storeurl.go   scope.go   errors.go
 │   ├── usecase/
 │   │   ├── port.go                  # リポジトリ・外部クライアント・暗号・時計・乱数・カタログ
-│   │   └── （M1 以降: tenant.go / authorize.go / token.go / mcp.go / admin.go）
+│   │   └── tenant.go / authorize.go / token.go / mcp.go / operator.go / cleanup.go / ratelimit.go
+│   ├── cli/                         # operator CLI（tenant / connection / audit / cleanup）
 │   ├── adapter/
 │   │   ├── postgres/                # pgxpool・マイグレーション（migrations/ を embed）
-│   │   │   └── migrations/0001_init.sql
+│   │   │   └── migrations/              # 連番 SQL（0001_init.sql 〜 0004_audit_order_no.sql）
 │   │   ├── store/                   # SSRF 安全な Dialer・店舗 MCP クライアント
 │   │   ├── crypto/                  # AES-256-GCM 鍵リング・argon2id
 │   │   ├── clock/
@@ -834,7 +872,7 @@ agent-bank-gateway/                  # 別リポジトリ（routeflags/agent-ban
 │   └── delivery/http/               # package httpapi
 │       ├── router.go  middleware.go  respond.go
 │       ├── wellknown.go  health.go  mcp.go
-│       └── （M2 以降: oauth.go / consent.go / store.go / admin.go / templates/）
+│       └── （M2 以降: oauth.go / consent.go / store.go / templates/）
 ├── Dockerfile
 ├── .github/workflows/ci.yml
 └── go.mod / go.sum
@@ -856,18 +894,20 @@ agent-bank-gateway/                  # 別リポジトリ（routeflags/agent-ban
   - `Token`: 平文は発行時に 1 回だけ返し、保存は `TokenHash`（SHA-256 の 16 進）。
 - **エンティティ**: `Tenant`（`pending` / `active` / `suspended`）、`Connection`（`active` / `needs_reauth` / `revoked`、スコープ、店舗トークンは暗号文のまま保持）、`OAuthClient`、`AuthRequest`（10 分・1 回限り）、`StoreAuthFlow` / `PendingConnection`（10 分）、`AuditLog`（`place_order` 成功時のみ `order_no` を持つ。引数・本文・PII は持たない）。
 - **不変条件**: 1 接続 = 1 テナント = 1 クライアント。`Tenant` が `active` でなければ
-  認可も `tools/call` も拒否。リフレッシュの再利用を検出したら接続ごと失効。テナントに
-  できるのはプラグイン 1.5.0 以降の店舗だけで、Discovery の `termsAcknowledged: true` を
-  必須にする。`mcp_enabled = 0`（404 `mcp_disabled`）は登録拒否、定期再確認では
-  `suspended`。
-- **ドメインエラー**: `ErrNotFound` / `ErrExpired` / `ErrReplay` / `ErrInvalidScope` / `ErrTenantSuspended` / `ErrConsentDenied` / `ErrInvalidToken` / `ErrStoreUnavailable` / `ErrTermsNotAcknowledged` / `ErrMCPDisabled`。HTTP / JSON-RPC への
-  写像は delivery の表で行う。
+  認可も `tools/call` も拒否。リフレッシュの再利用を検出したら接続ごと失効。
+  **テナント登録は店舗へ通信せず `pending`** で保存し、**承認（`Approve`）が最初の疎通**
+  （Discovery の `termsAcknowledged: true` と `/mcp` の所有確認）。未承認のテナントには
+  どの経路も通信しない（再確認も未承認 ID は拒否）。テナントにできるのはプラグイン
+  1.5.0 以降の店舗だけ。`mcp_enabled = 0`（404 `mcp_disabled`）は承認失敗の理由コードにし、
+  定期再確認では `suspended` にする。
+- **ドメインエラー**: `ErrNotFound` / `ErrExpired` / `ErrReplay` / `ErrInvalidScope` / `ErrTenantSuspended` / `ErrConsentDenied` / `ErrInvalidToken` / `ErrStoreUnavailable` / `ErrTermsNotAcknowledged` / `ErrMCPDisabled` /
+  `ErrOwnershipNotVerified`。HTTP / JSON-RPC への写像は delivery の表で行う。
 
 ### 17.5 ユースケースとポート
 
 | ユースケース | 主な流れ | 主なポート |
 |---|---|---|
-| `tenant.Register` / `VerifyOwnership` / `Approve` / `Suspend` / `Recheck` | 事務。所有確認は `StoreMCPClient.ToolsList` で `serverInfo.name == "ec-mcp"` と **11 ツール名**（1.5.0）を確認。Discovery の `termsAcknowledged: true` を必須にし、`false` と 404 `mcp_disabled` は登録拒否、定期再確認では `suspended` | `TenantRepo`, `StoreMCPClient`, `StoreOAuthClient`, `TokenCipher`, `Clock` |
+| `tenant.Register` / `Approve` / `Suspend` / `Recheck` | 登録は URL 正規化・重複・自 origin を検証し、接続トークンを暗号化保存して **店舗へ通信せず `pending`**。**`Approve` が最初の疎通**で、Discovery（`termsAcknowledged: true`）と `/mcp` の所有確認（`initialize` の `serverInfo.name == "ec-mcp"` と **11 ツール名**、1.5.0）を通ったときだけ `active`（`suspended` からの再有効化も `Approve`）。失敗は状態を変えず理由コード（`mcp_disabled` / `terms_acknowledged` / `store_unavailable` / `ownership`）を返す。`Recheck` は `active` かつ承認済みのみ対象で、未承認 ID は店舗を呼ばず拒否 | `TenantRepo`, `StoreMCPClient`, `StoreOAuthClient`, `TokenCipher`, `Clock` |
 | `authorize.Start` | `/oauth/authorize` の検証（`client_id`・`redirect_uri` 完全一致・`scope` が `catalog.read` / `orders.read` / `orders.write` の範囲・PKCE S256・`resource`）→ `auth_requests` 保存 | `ClientRepo`, `AuthRequestRepo`, `Clock` |
 | `authorize.ToStore` | 店舗 URL の照合（active テナントのみ）→ 店舗 `/authorize` への 302 URL を組み立てる → `store_auth_flows` | `TenantRepo`, `StoreAuthFlowRepo`, `StoreOAuthClient` |
 | `authorize.StoreCallback` | `state` / `iss` 検証 → 店舗 `/token` で交換 → `pending_connections` → 同意画面 | `StoreAuthFlowRepo`, `PendingConnectionRepo`, `StoreOAuthClient`, `TokenCipher` |
@@ -876,7 +916,7 @@ agent-bank-gateway/                  # 別リポジトリ（routeflags/agent-ban
 | `token.Refresh` / `Revoke` | 回転と再利用検出。失効は店舗 `/revoke` をベストエフォート | `TokenRepo`, `ConnectionRepo`, `StoreOAuthClient` |
 | `client.Register` | DCR（公開クライアント・redirect_uri 制限・10 回/時/IP・総数上限） | `ClientRepo`, `RateLimiter` |
 | `mcp.Handle` | 認証 → メソッド分岐（`tools/list` は 11 ツール）。`tools/call` のみスコープ検査（`catalog.read` / `orders.read` / `orders.write`）→ 店舗トークン取得（期限切れなら refresh）→ `StoreMCPClient.CallTool`（`X-Ec-Cube-Client: gateway`）→ 監査（`place_order` 成功時は `order_no`） | `TokenRepo`, `ConnectionRepo`, `TenantRepo`, `StoreMCPClient`, `ToolCatalog`, `AuditRepo`, `Clock` |
-| `admin.*` / `cleanup.Run` | 接続の一覧・失効、監査検索、期限切れ行の削除 | 各 Repo |
+| `operator.*` / `cleanup.Run` | operator CLI（§17.11）。`tenant list` / `show` / `approve` / `suspend` / `recheck`、`connection list` / `revoke`（`RevokeAllForConnection` + `connections.status = revoked` + 店舗 revoke ベストエフォート）、`audit list`（`AUDIT_RETENTION_DAYS` の範囲・新しい順・既定 100 / 上限 200 件・`order_no` を含む）、`cleanup`（期限切れの認可一時データ・トークン・監査ログ・レートカウンタの窓を表ごとに削除） | 各 Repo |
 
 ポート（`usecase/port.go`）は `TenantRepo` / `ClientRepo` / `ConnectionRepo` /
 `AuthRequestRepo` / `StoreAuthFlowRepo` / `PendingConnectionRepo` / `TokenRepo` /
@@ -890,7 +930,7 @@ agent-bank-gateway/                  # 別リポジトリ（routeflags/agent-ban
   - `pgxpool`（`MaxConns=10`、`statement_timeout=5s` を DSN か pool config で設定）。SQL は手書き。
   - コード消費は `UPDATE auth_requests SET consumed_at = now() WHERE id = $1 AND consumed_at IS NULL RETURNING ...`、リフレッシュ回転は `SELECT ... FOR UPDATE` で同じ接続を直列化。どちらも 1 トランザクション。
   - マイグレーションは `embed.FS` の連番 SQL を `schema_migrations` で管理し、`gateway migrate` で適用（起動時自動は `RUN_MIGRATIONS=true` のときだけ）。
-  - 期限切れ行の削除は `cleanup`（起動時 1 回 + 10 分ごとの ticker。単一インスタンス前提）。
+  - 期限切れ行の削除は `gateway cleanup`（別プロセスで実行。`serve` からの定期実行は無い）。1 トランザクションにまとめず、子テーブルから先に消す（各 DELETE は冪等）。件数だけ stdout に出す。
 - **店舗クライアント（`adapter/store`）**
   - SSRF 対策は**カスタム `DialContext`**: `net.Resolver` で解決 → 全アドレスを `netip.Addr` で判定（loopback / private / link-local / CGNAT `100.64.0.0/10` / multicast / unspecified `0.0.0.0/8` / ULA `fc00::/7` / IPv4-mapped `::ffff:0:0/96` を拒否）→ 解決した IP に固定して `tls.Dialer`（`ServerName = host`）。
   - `http.Client` は `CheckRedirect: func(...) error { return http.ErrUseLastResponse }`、`Timeout: 15s`、`net.Dialer.Timeout: 3s`、応答は `io.LimitReader(resp.Body, 1<<20)`。`Resolver` と `Dialer` を差し替え可能にして SSRF 行列を単体テストする。
@@ -899,7 +939,7 @@ agent-bank-gateway/                  # 別リポジトリ（routeflags/agent-ban
 - **暗号（`adapter/crypto`）**
   - 店舗トークン: AES-256-GCM（`crypto/aes` + `cipher.NewGCM`）。保存形式は `kid || nonce(12B) || ciphertext` を base64。`TOKEN_ENCRYPTION_KEY` は `kid:base64(32B)`（将来はカンマ区切りで複数鍵、先頭が現行）。
   - トークン: `crypto/rand` 32 バイト → 64 文字の 16 進。ハッシュは SHA-256 の 16 進。
-  - 管理者パスワード: `golang.org/x/crypto/argon2`（PHC 文字列 `$argon2id$v=19$m=...,t=...,p=...$salt$hash`）。`gateway hash-password` で生成。
+  - パスワードハッシュ: `golang.org/x/crypto/argon2`（PHC 文字列 `$argon2id$v=19$m=...,t=...,p=...$salt$hash`）。`gateway hash-password` で生成するが、HTTP 管理画面の廃止後は汎用ユーティリティ（ゲートウェイ自身は照合しない）。
 - **ツールカタログ（`adapter/catalog`）**
   - `tool-catalog.json`（プラグイン 1.5.0 の 11 ツール）を `go:embed` して読み込み。`_meta.securitySchemes` による必要スコープの判定は usecase の `Scope`（`catalog.read` / `orders.read` / `orders.write`）で行う。
 - **時計 / 乱数 / ID** は interface にして、テストでは固定値・連番を差し込む。
@@ -907,7 +947,8 @@ agent-bank-gateway/                  # 別リポジトリ（routeflags/agent-ban
 ### 17.7 HTTP の境界（`delivery/http`）
 
 - **ルーター**: 標準の `http.ServeMux`。`GET /mcp` に 405 を返すため、`/mcp` はメソッド無しで登録してハンドラ内で分岐（`OPTIONS` → 204、`GET` → 405、`POST` → 認証 → JSON-RPC）。
-- **ミドルウェア**（`http.Handler` のラップ）: リクエスト ID（`X-Request-Id` を返す）、構造化アクセスログ（`log/slog` の JSON。トークン・本文・認可コードは出さない）、パニック回復、タイムアウト、`http.MaxBytesReader`（`/mcp` 256 KiB、OAuth 16 KiB）、セキュリティヘッダ、レート制限。
+- **管理用 HTTP は無い**: `/admin` 配下はどのメソッドも 404。管理操作は operator CLI（§17.11）。
+- **ミドルウェア**（`http.Handler` のラップ）: リクエスト ID（`X-Request-Id` を返す）、構造化アクセスログ（`log/slog` の JSON。トークン・本文・認可コードは出さない）、パニック回復、タイムアウト、`http.MaxBytesReader`（`/mcp` 256 KiB、OAuth 16 KiB）、セキュリティヘッダ、レート制限（超過は 429 + `Retry-After`。limiter 障害は fail open）。
 - **クライアント IP**: `RemoteAddr` を `netip.ParseAddrPort` し、`TRUSTED_PROXY_CIDRS` に含まれるときだけ `X-Forwarded-For` の右端から最初の未信頼ホップを採る（`netip.Prefix.Contains`）。監査ログには SHA-256 でハッシュして入れる。
 - **Content-Type**: `/mcp` は `application/json` と `application/octet-stream` のみ。それ以外は 415。
 - **未認証**: `WWW-Authenticate: Bearer resource_metadata="<BASE>/.well-known/oauth-protected-resource/mcp"`（トークン提示時は `error="invalid_token"` を付ける）。
@@ -948,12 +989,12 @@ CMD ["serve"]
 | 種別 | 対象 | 手段 |
 |---|---|---|
 | Unit（domain） | StoreURL の正規化・SSRF 分類・スコープ・状態遷移 | table-driven の `go test`。`net/netip` の行列（`127.0.0.1`, `10.0.0.1`, `172.16.0.1`, `192.168.1.1`, `169.254.169.254`, `100.64.0.1`, `0.0.0.0`, `::1`, `fc00::1`, `::ffff:127.0.0.1`, マルチキャスト） |
-| Unit（usecase） | 認可・同意・トークン交換・回転・再利用検出・停止・MCP 分岐、`orders.write` のスコープ検査、`termsAcknowledged: false` と 404 `mcp_disabled` の拒否／`suspended`、`place_order` 成功時の `order_no` | インメモリのフェイクポート |
+| Unit（usecase） | 認可・同意・トークン交換・回転・再利用検出・停止・MCP 分岐、`tenant register` が店舗へ通信しないこと・`approve`/`recheck`（未承認は拒否）、`orders.write` のスコープ検査、`termsAcknowledged: false` と 404 `mcp_disabled` の拒否／`suspended`、`place_order` 成功時の `order_no`、operator CLI（tenant / connection / audit / cleanup） | インメモリのフェイクポート |
 | Adapter（postgres） | リポジトリ・トランザクション・条件付き UPDATE（コード消費の単一性） | 使い捨ての Postgres（Docker / 一時スキーマ） |
-| HTTP（delivery） | メタデータ・401 + `WWW-Authenticate`・405・OPTIONS/CORS・HTML エスケープ・CSRF・レート制限 | `net/http/httptest` |
+| HTTP（delivery） | メタデータ・401 + `WWW-Authenticate`・405・OPTIONS/CORS・HTML エスケープ・CSRF・レート制限・`/admin` 404 | `net/http/httptest` |
 | SSRF | 解決後に private 等を拒否・IP 固定・リダイレクト不追従・応答 1 MiB 上限 | フェイクの `Resolver` / `Dialer` |
 | Contract | 埋め込み `tool-catalog.json` とプラグイン 1.5.0 の `openai-plugin/tool-catalog.json` の完全一致（**11 ツール**の name / title / description / inputSchema / annotations / `_meta.securitySchemes` とサーバー `instructions`） | プラグイン側は `php bin/export-tool-catalog.php --check` でも固定（別リポジトリ） |
-| Integration | モック店舗（OAuth + MCP）で認可〜refresh〜revoke、`X-Ec-Cube-Client: gateway` ヘッダ、`audit_logs.order_no`、店舗エラー・タイムアウト、テナント停止 | `httptest.Server` のモック店舗 |
+| Integration | モック店舗（OAuth + MCP）で認可〜refresh〜revoke、`X-Ec-Cube-Client: gateway` ヘッダ、`audit_logs.order_no`、店舗エラー・タイムアウト、テナント停止、operator CLI | `httptest.Server` のモック店舗 |
 | 静的 | `gofmt` / `go vet ./...` / `govulncheck ./...`、ユニットは `-race` | CI |
 
 ### 17.10 M0 の範囲と配置の関係
@@ -963,11 +1004,39 @@ CMD ["serve"]
 §13.3 のうち `/healthz`・TLS 証明書・apex の回帰は先に確認できる。OAuth メタデータ・
 `401 + WWW-Authenticate`・`GET /mcp` の 405 などの検証は M1〜M2 の完了後に通る。
 M1 以降は同じコンテナ・同じイメージタグの更新で入る（`gateway_image_tag` を上げる
-だけ）。管理画面は M3。M1 の `tools/list` は 1.5.0 の 11 ツール。
+だけ）。operator CLI は M3（HTTP 管理画面は作らない）。M1 の `tools/list` は 1.5.0 の 11 ツール。
 
 検証は仕様 `GATEWAY_IMPLEMENTATION_PLAN.md` §10.1 の 3 層に従う: 層 1 = モック店舗での
 自動テスト（`go test -race ./...`）、層 2 = 実 EC-CUBE 1.5.0 との結合、層 3 = 公開 URL +
 実機 ChatGPT（M6）。
+
+### 17.11 operator CLI（HTTP 管理画面なし）
+
+HTTP の管理画面（`/admin`）は廃止した（owner 決定 2026-12-28）。テナント・接続・監査・クリーンの操作は、`serve` と同じ環境変数（`GATEWAY_BASE_URL` / `DATABASE_URL` / `TOKEN_ENCRYPTION_KEY` など）で動く operator CLI で行う。コンテナのイメージは distroless（シェル無し）なので、`/gateway` を直接実行する。
+
+| コマンド | 内容 |
+|---|---|
+| `gateway tenant register --url <store> --name <表示名>` | 店舗 URL を正規化して保存（接続トークンは標準入力から読む。**店舗へ通信せず** `pending`） |
+| `gateway tenant list` / `gateway tenant show <id>` | 店舗 URL・状態・承認記録・接続トークンの有無（`stored` / `none`） |
+| `gateway tenant approve <id> --by <name>` | 承認 = **最初の疎通**（Discovery と `/mcp` の所有確認）。成功で `active`。失敗は状態を変えず、stderr に理由コード（`mcp_disabled` / `terms_acknowledged` / `store_unavailable` / `ownership`） |
+| `gateway tenant suspend <id>` / `gateway tenant recheck [<id>]` | 停止。再確認は `active` かつ承認済みのみ対象（未承認 ID は店舗を呼ばず拒否） |
+| `gateway connection list <tenant-id>` / `gateway connection revoke <id>` | 接続の一覧・失効（失効は店舗の `/oauth/revoke` へベストエフォートで伝播） |
+| `gateway audit list [--limit N]` | `AUDIT_RETENTION_DAYS` の範囲で新しい順。既定 100・上限 200 件。`order_no` を含む |
+| `gateway cleanup` | 期限切れの認可一時データ・トークン・古い監査ログ・レートカウンタの窓を削除（別プロセス。§10.4） |
+
+- 実行例（VPS 上。`gateway` が起動していること）:
+
+  ```bash
+  cd /opt/agent-bank
+  docker compose -f compose.production.yaml exec -T gateway /gateway tenant list
+  docker compose -f compose.production.yaml exec -T gateway /gateway tenant approve <id> --by <operator>
+  ```
+
+  `docker` に sudo が要る環境では `sudo_run` の標準入力と競合するため、`sudo -i` で root シェルに入ってから実行し、接続トークンは標準入力（ファイル等）から渡す。トークン値を引数・シェル変数・履歴に載せない（`documents/ops/secret_handling.md`）。
+- 出力は平文テキストで、接続トークン・店舗トークン・暗号文は一切出さない。終了コードは 0（成功）/ 1（操作失敗）/ 2（使用法エラー）。実行全体に 2 分のタイムアウト。
+- `--by` は省略すると OS ユーザー名になるが、distroless では引けないので **必ず `--by <name>` を渡す**。
+- `tenant approve` はオーナーが `tenant show` で店舗 URL を確認し、規約違反商品がないことを見てから実行する（承認するまでゲートウェイは店舗へ一切通信しない）。
+- `hash-password` は HTTP 管理画面の廃止後も argon2id の汎用ユーティリティとして残す（ゲートウェイ自身はパスワード照合をしない）。
 
 ---
 
