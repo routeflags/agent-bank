@@ -751,16 +751,17 @@ DNS のレコード追加（さくらのDNS）だけはオーナー作業。VPS 
 
 仕様 §12 #1 の「実装言語・スタック（未決）」は **Go + クリーンアーキテクチャー**
 に決めた（オーナー決定）。この節は、配置設計（§1〜§16）と噛み合う範囲で、
-ゲートウェイ側リポジトリの実装の形を定める。実装そのものは別リポジトリ・別タスク。
+ゲートウェイ側リポジトリの実装の形を定める。実装そのものは別リポジトリ
+（`routeflags/agent-bank-gateway`。初期スキャフォールドと M0 を実装済み）。
 
 ### 17.1 言語・実行形
 
 | 項目 | 決定 |
 |---|---|
-| 言語 | Go（着手時に最新の安定版を `go.mod` で固定） |
+| 言語 | Go 1.27（`go.mod` の go ディレクティブは 1.27.4） |
 | 実行形 | 単一バイナリ（`CGO_ENABLED=0`）。`gcr.io/distroless/static-debian12:nonroot` に置く（CA 証明書入り・シェル無し・nonroot） |
 | 待受 | `PORT`（既定 8080）。§6.1 の compose と一致させる |
-| サブコマンド | `gateway serve`（既定）/ `gateway migrate` / `gateway healthcheck` / `gateway hash-password` / `gateway cleanup`（任意） |
+| サブコマンド | `gateway serve`（既定）/ `gateway migrate` / `gateway healthcheck` / `gateway hash-password` / `gateway version`（`cleanup` は M2 以降） |
 | 依存 | 標準ライブラリ中心。追加は `github.com/jackc/pgx/v5`（+ `pgxpool`）と `golang.org/x/crypto`（argon2）だけ |
 | 外部フレームワークを入れない理由 | エンドポイントは 13 本。標準の `net/http`（Go 1.22+ の `GET /path` パターン）、`html/template`、`log/slog`、`crypto/*`、`net/netip` で足りる。依存を減らすことが仕様 §8 のサプライチェーン要件にも合う |
 
@@ -788,37 +789,35 @@ flowchart LR
 ### 17.3 ディレクトリ構成（ゲートウェイ側リポジトリ）
 
 ```text
-gateway/
+agent-bank-gateway/                  # 別リポジトリ（routeflags/agent-bank-gateway）
 ├── cmd/gateway/main.go              # composition root とサブコマンド
 ├── internal/
 │   ├── domain/
 │   │   ├── tenant.go   connection.go   client.go
-│   │   ├── authrequest.go   storeauthflow.go   pending.go
-│   │   ├── token.go   audit.go
+│   │   ├── authrequest.go   flows.go   token.go   audit.go
 │   │   └── storeurl.go   scope.go   errors.go
 │   ├── usecase/
 │   │   ├── port.go                  # リポジトリ・外部クライアント・暗号・時計・乱数・カタログ
-│   │   ├── tenant.go                # 登録・所有確認・承認・停止・再確認
-│   │   ├── authorize.go             # /oauth/authorize・店舗認可・/oauth/store/*・同意
-│   │   ├── token.go                 # /oauth/token・/oauth/revoke・DCR
-│   │   ├── mcp.go                   # initialize / notifications / ping / tools/list / tools/call
-│   │   └── admin.go                 # 管理画面・監査検索
+│   │   └── （M1 以降: tenant.go / authorize.go / token.go / mcp.go / admin.go）
 │   ├── adapter/
-│   │   ├── postgres/                # pgxpool 実装・TxManager・マイグレーション（embed）
-│   │   ├── store/                   # 店舗 OAuth / MCP クライアント（SSRF 安全な dialer）
-│   │   ├── crypto/                  # AES-256-GCM・SHA-256・argon2id
-│   │   ├── clock/  rand/
+│   │   ├── postgres/                # pgxpool・マイグレーション（migrations/ を embed）
+│   │   │   └── migrations/0001_init.sql
+│   │   ├── store/                   # SSRF 安全な Dialer・店舗 MCP クライアント
+│   │   ├── crypto/                  # AES-256-GCM 鍵リング・argon2id
+│   │   ├── clock/
 │   │   └── catalog/                 # tool-catalog.json（go:embed）
-│   └── delivery/http/
-│       ├── router.go  middleware.go
-│       ├── wellknown.go  oauth.go  store.go  consent.go
-│       ├── mcp.go  admin.go  health.go
-│       └── templates/               # authorize / consent / error（go:embed）
-├── migrations/                      # 連番 SQL
-├── tool-catalog.json
+│   └── delivery/http/               # package httpapi
+│       ├── router.go  middleware.go  respond.go
+│       ├── wellknown.go  health.go  mcp.go
+│       └── （M2 以降: oauth.go / consent.go / store.go / admin.go / templates/）
 ├── Dockerfile
+├── .github/workflows/ci.yml
 └── go.mod / go.sum
 ```
+
+`tool-catalog.json` と `migrations/*.sql` は `go:embed` が同じパッケージ配下の
+ファイルしか埋め込めないため、`internal/adapter/catalog/` と
+`internal/adapter/postgres/migrations/` に置く。
 
 ### 17.4 ドメインの要点
 
@@ -885,8 +884,8 @@ gateway/
 ### 17.8 Dockerfile とビルド（案）
 
 ```dockerfile
-# ゲートウェイ側リポジトリ（例。ベースのタグは着手時の安定版に合わせる）
-FROM golang:1.24-alpine AS build
+# ゲートウェイ側リポジトリ（go.mod の go ディレクティブに合わせる）
+FROM golang:1.27-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
