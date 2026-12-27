@@ -1257,7 +1257,9 @@ logrotate が `insecure permissions` を出して 1 を返すため、検証で�
 > `/etc/logrotate.d/agent-bank-backup` と重複する。実物の logrotate（3.22.0）で
 > 確かめると `duplicate log entry for /var/log/agent-bank/db-backup.log` を出して
 > `agent-bank-malware` を**丸ごとスキップ**した（= ClamAV / rkhunter のログが
-> 回らず、`logrotate` の終了コードも 1 になる）。17 章に未対応として記録した。
+> 回らず、`logrotate` の終了コードも 1 になる）。その後、malware 側の対象を
+> `clamav-scan.log` と `rkhunter-check.log` の明示 2 ファイルに絞り、検証も
+> `logrotate --debug /etc/logrotate.conf` で重複を拾う形にして解消した。
 
 ### 使い捨て Ubuntu 26.04 での実行（本番ではない）
 
@@ -1344,6 +1346,8 @@ logrotate が `insecure permissions` を出して 1 を返すため、検証で�
 | `/etc/systemd/journald.conf.d/99-lamprey.conf` を新設（180 日 / 2G / 100M × 100）（#184） | 期間の上限が無いまま放置しないため。`journald.conf` 本体は触らない（11 章） |
 | `/etc/logrotate.d/rsyslog` の `rotate 4` → `26`（#184） | 保持期間を 6 か月に揃えるため。`--diff` で「変わったのは `rotate` 行だけ」を確認してから適用する |
 | `/etc/logrotate.d/agent-bank-backup` の `rotate 8` → `26`（#184） | 同上（11 章） |
+| `/etc/logrotate.d/agent-bank-malware` の対象を明示 2 ファイルに絞る | グロブが `/var/log/agent-bank/db-backup.log` と重複して `logrotate.service` が毎晩失敗していた（2026-12-13 以降の journal で確認）。`clamav-scan.log` と `rkhunter-check.log` だけを回す（保持 8 週はそのまま） |
+| `/usr/local/sbin/agent-bank-rkhunter-check.sh` の先頭に `#!/bin/bash` を追加 | 1 行目が `# Ansible managed` で shebang が無く、`agent-bank-rkhunter-check.service` が `203/EXEC` で毎日失敗していた（2026-12-13 以降） |
 
 ### 未対応（実態のまま。勝手に導入しない）
 
@@ -1352,7 +1356,6 @@ logrotate が `insecure permissions` を出して 1 を返すため、検証で�
 | `Invalid user` のログ監視なし | 何もしない | 監視基盤が無い | journald の集約か、`lastb` の日次レポート |
 | Docker の build cache 18GB が未管理 | 何もしない | `docker builder prune` は次のビルドを遅くする。実行タイミングは人の判断 | systemd timer で `docker builder prune --keep-storage 5GB` を週次 |
 | journald に 6 か月より古いログが残らない（#184） | 180 日 / 2G が上限 | 6 か月より前の障害調査は journal では追えない | 必要になったら外部（別ホスト / オブジェクトストレージ）へ退避する。今は退避先がない |
-| `/var/log/agent-bank/db-backup.log` の logrotate 定義が重複している（#184 で発見） | `roles/malware` の `/var/log/agent-bank/*.log` と `roles/backup` の `/var/log/agent-bank/db-backup.log` が同じファイルを指す。実物の logrotate は `duplicate log entry` を出して `agent-bank-malware` を**丸ごとスキップ**する（= ClamAV / rkhunter のログも回らず、終了コード 1） | 本 Issue は保持**期間**の変更なので、定義の持ち主を変えるのは別 Issue にする（勝手に malware 側の glob を変えない） | `roles/malware` の glob を `/var/log/agent-bank/clamav-scan.log /var/log/agent-bank/rkhunter-check.log` に絞り、保持も 26 週に揃える（要 `logrotate --debug` での再確認） |
 | `ADMIN_ALLOWED_IPS` が空（管理画面の IP 制限なし） | 変数だけ用意 | オーナーの固定 IP が決まっていない | IP 確定後に `-e admin_allowed_ips=...` で `app.yml` |
 | `ubuntu` に OS パスワードが設定されている | 触らない | パスワード削除は締め出しリスク。実効は鍵のみ | 9 章の 5 番（`passwd -l`）を、鍵ログイン確認後に |
 | `.env` 30 キー / `.env.example` 44 キー | 触らない | 秘密の正本は VPS の `.env`。差分の解消は秘密の棚卸しが必要 | `.env.example` を「実際に使うキー」に整理（秘密は移さない） |
