@@ -1,3 +1,9 @@
+# address は Sphinx（searchd）の接続先。環境変数 SPHINX_HOST だけで決める（Issue #208）。
+# 未設定なら Sphinx は使わない（インデックス定義も Sphinx 検索も行わず、
+# 検索は DB 経路だけで返る。判定は
+# app/services/listing_index_service/search/sphinx_config.rb）。
+# 本番（compose.production.yaml）は Sphinx を置いていないので未設定のままにする。
+#
 # The charset_table is really long because we want to allow folding of accented characters¨é ->e, ä->a etc. AND the use of cyrillic letters.
 
 production:

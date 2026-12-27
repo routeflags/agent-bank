@@ -328,6 +328,8 @@ default: &default_settings
   discovery_api_key:
 
   # Perform Thinking Sphinx incremental indexing delayed jobs
+  # Sphinx を使うかどうかは SPHINX_HOST が設定されているかで決まる（Issue #208）。
+  # 未設定の環境ではこの値に関係なくインデックスを定義しない。
   use_thinking_sphinx_indexing: true
 
   # Rails config.eager_load. Eager loads classes. Should be true only for production

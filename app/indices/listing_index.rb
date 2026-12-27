@@ -1,4 +1,7 @@
-if APP_CONFIG.use_thinking_sphinx_indexing.to_s.casecmp("true") == 0
+# Sphinx が無い環境（SPHINX_HOST 未設定）ではインデックスを定義しない（Issue #208）。
+# 定義すると差分インデックスのコールバックが有効になり、保存のたびに
+# 失敗するジョブが積まれる。
+if ListingIndexService::Search::SphinxConfig.indexing_enabled?
   ThinkingSphinx::Index.define :listing, :with => :active_record, :delta => ThinkingSphinx::Deltas::DelayedDelta do
 
     #Thinking Sphinx will automatically add the SQL command SET NAMES utf8 as

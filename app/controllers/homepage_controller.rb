@@ -118,7 +118,8 @@ class HomepageController < ApplicationController
         preload_listing_rating_data
         render_homepage_xhr_listings(location_in_use, shape_name_map)
       }.on_error {
-        # ThinkingSphinx が未起動の場合は DB フォールバックで 200 を返す
+        # 検索エンジンが利用不可でも 200 を返す（Issue #208: Sphinx 未設定なら
+        # SphinxAdapter が DB 検索だけで返すのでここには来ない）
         Rails.logger.warn("[Homepage] Search unavailable, falling back to DB results")
         render body: nil, status: :ok
       }

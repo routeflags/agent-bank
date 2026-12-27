@@ -16,6 +16,8 @@
 #   （証明書取得なし。詳細は Caddyfile のコメントと documents/plans/20261028-vps-phase4.md）
 # - Rails のログは標準出力に集約される（config/environments/production.rb の設定による）
 # - DB マイグレーションは `web` 起動時に実行する（script/startup.sh + RUN_DB_MIGRATE）
+# - 検索エンジン（Sphinx / searchd）は置かない（Issue #208）。検索は DB 検索だけで返る。
+#   `.env` に SPHINX_HOST を設定しないこと（設定すると Sphinx を使う設定になる）
 #
 # 判断記録:
 # - DB 接続は DATABASE_URL 方式（Rails が database.yml 無しでも DATABASE_URL で起動できる
@@ -26,6 +28,13 @@
 # - redis の永続化はデフォルトの RDB スナップショット（/data）に任せ、appendonly 等の
 #   チューニングは VPS 実測後のフォローアップとする
 # - メモリ上限（mem_limit）は未設定。1.9Gi VPS のため実測後に調整する（フォローアップ）
+# - 検索は Sphinx を使わず DB 検索のみ（Issue #208）。本番のログには検索のたびに
+#   `[SphinxAdapter] Sphinx unavailable` が出ていたが、原因は searchd が無いこと。
+#   実測 1961 MiB 中 1050 available・swap 765/2047 used で、searchd とインデックス
+#   再構築の運用を増やす余力は無い。データも小さい（MySQL ダンプ gzip 48K）。
+#   未設定なら Sphinx を呼ばないルール（SPHINX_HOST）にした。
+#   理由と将来 Sphinx を入れる条件は
+#   documents/plans/dev/20261228_issue208_sphinx_search_engine.md。
 
 services:
   mysql:

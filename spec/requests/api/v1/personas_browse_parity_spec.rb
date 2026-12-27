@@ -9,10 +9,10 @@ require 'rails_helper'
 # 同じ ListingIndexService を通す」なので、HTML の商品リンク
 # （/ja/listings/<id>-...）を抽出して API の id 列と突き合わせる。
 #
-# 注意: 検索エンジン（Sphinx）が無い環境では ListingIndexService が
-# DatabaseSearchHelper にフォールバックし、そのフォールバックは keywords を
-# 見ない（= キーワードでは絞られない）。これはブラウズも同じなので、
-# ここで固定するのは「同じパラメタで同じ並びになること」。
+# 注意: Sphinx を使わない構成（SPHINX_HOST 未設定・Issue #208）では
+# ListingIndexService が DB 検索（DatabaseSearchHelper）だけで返し、
+# キーワードは title / description の LIKE で絞る。ブラウズも API も同じ経路を
+# 通るので、ここで固定するのは「同じパラメタで同じ並びになること」。
 RSpec.describe "ペルソナ API と /ja/browse の一致", type: :request do
   let(:domain) { "personas-api-parity.custom.org" }
   let(:community) do

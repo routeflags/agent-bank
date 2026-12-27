@@ -31,6 +31,10 @@ module ListingIndexService::Search::DatabaseSearchHelper
     scope = scope.with_ai_model(search[:ai_model_id]) if search[:ai_model_id].present?
     scope = scope.persona_only if search[:has_persona].present?
 
+    # キーワード（Issue #208）。Sphinx を使わない構成では、全文検索の
+    # 代わりにタイトル・説明の LIKE で絞る。
+    scope = apply_keywords(scope, search[:keywords])
+
     listings = scope.where(where_opts)
                  .includes(included_models)
                  .order(order_clause(search[:sort_by]))
@@ -39,11 +43,31 @@ module ListingIndexService::Search::DatabaseSearchHelper
     success_result(listings.total_entries, listings, includes)
   end
 
+  # キーワードをタイトル / 説明の LIKE に当てる（Issue #208）。
+  #
+  # Sphinx の全文検索（`star: true` の部分一致）の代わりに使う最低限の
+  # 絞り込み。半角・全角の空白で区切った語は AND（すべて含む）で扱う。
+  # `%` と `_` は語の一部としてエスケープする。
+  #
+  # @param scope [ActiveRecord::Relation] Listing のクエリ
+  # @param keywords [String, nil] 検索欄の入力
+  # @return [ActiveRecord::Relation]
+  def apply_keywords(scope, keywords)
+    terms = keywords.to_s.split(/[[:space:]]+/).reject(&:blank?)
+
+    terms.reduce(scope) do |rel, term|
+      pattern = "%#{Listing.sanitize_sql_like(term)}%"
+      rel.where("listings.title LIKE :pattern OR listings.description LIKE :pattern",
+                pattern: pattern)
+    end
+  end
+
   # 一覧の並び順（Issue #80 / #81）。
   #
-  # `:sort` は検索エンジン（Sphinx）用のキーで、DB フォールバックでは無視される。
+  # `:sort` は検索エンジン（Sphinx）用のキーで、DB 経路では無視される。
   # そのためホーム／一覧のタブは `:sort_by` で渡し、ここで並びを切り替える。
-  # Sphinx 検索になる条件（キーワード・カテゴリ等）ではこの並びは使われない。
+  # Sphinx を使う構成で Sphinx 検索になるリクエストではこの並びは使われない
+  # （Sphinx 側が `sort_date DESC` で返す）。
   #
   # @param sort_by [String, nil] "popular" / "newest" / "rating"
   # @return [String] ORDER BY 句
@@ -68,6 +92,10 @@ module ListingIndexService::Search::DatabaseSearchHelper
   # search engine (Sphinx).  Persona-related filters (:run_mode,
   # :ai_model_id, :has_persona) are intentionally excluded here so they
   # are always handled by the DB query path in #fetch_from_db.
+  #
+  # Sphinx を使わない構成（SPHINX_HOST 未設定）ではこの判定に関係なく
+  # 常に DB 経路を通る（Issue #208）。:keywords は Sphinx 用のキーだが、
+  # DB 経路でも #apply_keywords で LIKE 検索する。
   def needs_search?(search)
     [
       :keywords,

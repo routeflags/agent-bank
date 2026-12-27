@@ -1354,6 +1354,7 @@ logrotate が `insecure permissions` を出して 1 を返すため、検証で�
 | 項目 | いまの扱い | 理由 | 将来こう直す |
 |---|---|---|---|
 | `Invalid user` のログ監視なし | 何もしない | 監視基盤が無い | journald の集約か、`lastb` の日次レポート |
+| Sphinx 検索基盤（searchd）が無い（#208） | 検索は DB 経路（`SPHINX_HOST` 未設定） | 1.9GiB VPS（実測 1961 MiB 中 1050 available・swap 765 used）に searchd とインデックス再構築の運用を増やさない。データは小さい（MySQL ダンプ gzip 48K） | 出品が数千件規模になりキーワード検索が遅くなったら、compose に searchd を足して `SPHINX_HOST` を設定（条件は `documents/plans/dev/20261228_issue208_sphinx_search_engine.md`） |
 | Docker の build cache 18GB が未管理 | 何もしない | `docker builder prune` は次のビルドを遅くする。実行タイミングは人の判断 | systemd timer で `docker builder prune --keep-storage 5GB` を週次 |
 | journald に 6 か月より古いログが残らない（#184） | 180 日 / 2G が上限 | 6 か月より前の障害調査は journal では追えない | 必要になったら外部（別ホスト / オブジェクトストレージ）へ退避する。今は退避先がない |
 | `ADMIN_ALLOWED_IPS` が空（管理画面の IP 制限なし） | 変数だけ用意 | オーナーの固定 IP が決まっていない | IP 確定後に `-e admin_allowed_ips=...` で `app.yml` |

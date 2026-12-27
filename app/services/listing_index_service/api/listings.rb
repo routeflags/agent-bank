@@ -48,6 +48,8 @@ module ListingIndexService::API
     def search_engine(engine, raise_errors)
       case engine
       when :sphinx
+        # Sphinx が未設定（SPHINX_HOST なし）の環境では SphinxAdapter が Sphinx を
+        # 呼ばず DB 検索だけで返す（Issue #208）。呼び出し側は engine を変えなくてよい。
         ListingIndexService::Search::SphinxAdapter.new
       when :zappy
         ListingIndexService::Search::ZappyAdapter.new(raise_errors: raise_errors)

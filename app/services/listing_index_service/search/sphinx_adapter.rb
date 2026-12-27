@@ -15,8 +15,14 @@ module ListingIndexService::Search
     def search(community_id:, search:, includes:)
       included_models = includes.map { |m| INCLUDE_MAP[m] }
 
-      # rename listing_shape_ids to singular so that Sphinx understands it
-      search = HashUtils.rename_keys({:listing_shape_ids => :listing_shape_id}, search)
+      # Sphinx の接続先が設定されていない環境では Sphinx を呼ばず、DB 検索だけで
+      # 返す（Issue #208）。接続を試みないので例外も警告ログも出ない。
+      unless SphinxConfig.enabled?
+        return DatabaseSearchHelper.fetch_from_db(community_id: community_id,
+                                                  search: search,
+                                                  included_models: included_models,
+                                                  includes: includes)
+      end
 
       if DatabaseSearchHelper.needs_db_query?(search) && DatabaseSearchHelper.needs_search?(search)
         return Result::Error.new(ArgumentError.new("Both DB query and search engine would be needed to fulfill the search"))
@@ -42,7 +48,10 @@ module ListingIndexService::Search
     private
 
     def search_with_sphinx(community_id:, search:, included_models:, includes:)
-      numeric_search_fields = search[:fields].select { |f| f[:type] == :numeric_range }
+      # rename listing_shape_ids to singular so that Sphinx understands it
+      sphinx_search = HashUtils.rename_keys({:listing_shape_ids => :listing_shape_id}, search)
+
+      numeric_search_fields = sphinx_search[:fields].select { |f| f[:type] == :numeric_range }
       perform_numeric_search = numeric_search_fields.present?
 
       numeric_search_match_listing_ids =
@@ -64,13 +73,13 @@ module ListingIndexService::Search
         with = HashUtils.compact(
           {
             community_id: community_id,
-            category_id: search[:categories], # array of accepted ids
-            listing_shape_id: search[:listing_shape_id],
-            price_cents: search[:price_cents],
+            category_id: sphinx_search[:categories], # array of accepted ids
+            listing_shape_id: sphinx_search[:listing_shape_id],
+            price_cents: sphinx_search[:price_cents],
             listing_id: numeric_search_match_listing_ids
           })
 
-        selection_groups = search[:fields].select { |v| v[:type] == :selection_group }
+        selection_groups = sphinx_search[:fields].select { |v| v[:type] == :selection_group }
         grouped_by_operator = selection_groups.group_by { |v| v[:operator] }
 
         with_all = {
@@ -80,12 +89,12 @@ module ListingIndexService::Search
 
         begin
           models = Listing.search(
-            Riddle::Query.escape(search[:keywords] || ""),
+            Riddle::Query.escape(sphinx_search[:keywords] || ""),
             sql: {
               include: included_models
             },
-            page: search[:page],
-            per_page: search[:per_page],
+            page: sphinx_search[:page],
+            per_page: sphinx_search[:per_page],
             star: true,
             with: with,
             with_all: with_all,
@@ -97,7 +106,9 @@ module ListingIndexService::Search
           total = models.total_entries
           DatabaseSearchHelper.success_result(total, models, includes)
         rescue StandardError => e
-          # Any Sphinx/connection error — fall back to database search
+          # Sphinx を使う設定なのに接続できない場合は異常なので、警告を残して
+          # DB 検索にフォールバックする。ここではリネーム前の `search` を渡す
+          # （DB 経路は `:listing_shape_ids` を見るため）。
           Rails.logger.warn("[SphinxAdapter] Sphinx unavailable (#{e.class}: #{e.message}), falling back to DB search")
           DatabaseSearchHelper.fetch_from_db(community_id: community_id,
                                              search: search,
