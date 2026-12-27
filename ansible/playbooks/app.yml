@@ -60,12 +60,22 @@
       domain: "{{ app_domain }}"
       always_use_ssl: "{{ 'true' if force_ssl | bool else '' }}"
       ADMIN_ALLOWED_IPS: "{{ admin_allowed_ips }}"
+      # ChatGPT プラグイン用 MCP ゲートウェイ（documents/plans/20261228_gateway_placement.md）。
+      # GATEWAY_BASE_URL は app_domain から導出（Caddy の chatgpt.{$APP_DOMAIN} と一致させる）。
+      # 公開後に app_domain を変えるとゲートウェイの origin が変わる = 実質変更不可。
+      GATEWAY_BASE_URL: "https://chatgpt.{{ app_domain }}"
+      GATEWAY_IMAGE_TAG: "{{ gateway_image_tag }}"
+      TRUSTED_PROXY_CIDRS: "{{ gateway_trusted_proxy_cidrs }}"
+      AUDIT_RETENTION_DAYS: "{{ gateway_audit_retention_days }}"
     # 既存の .env に必ず存在していてほしいキー（値は検査しない）。
     required_env_keys:
       - MYSQL_ROOT_PASSWORD
       - MYSQL_USER
       - MYSQL_PASSWORD
       - DATABASE_URL
+      - GATEWAY_POSTGRES_PASSWORD
+      - GATEWAY_TOKEN_ENCRYPTION_KEY
+      - OPENAI_APPS_CHALLENGE_TOKEN
 
   tasks:
     - name: FORCE_SSL と APP_DOMAIN の整合を確認する
@@ -196,6 +206,14 @@
       ansible.builtin.debug:
         msg: "{{ caddy_line.stdout }}"
 
+    # rsync が Caddyfile を差し替えた場合も caddy を作り直す。bind mount は古い inode を
+    # 掴んだままになる（Issue #181）。rsync の出力は --out-format=CHANGED:%i:%n。
+    - name: Caddyfile に差分があったときに caddy の再作成を予約する
+      ansible.builtin.command: /bin/true
+      changed_when: "rsync_result.stdout | default('') is search('(?m)^CHANGED:.*:Caddyfile$')"
+      notify: caddy を再作成する
+      when: not ansible_check_mode
+
     # .env と Caddyfile の変更を、以下のヘルスチェックより先に適用する。
     - name: ハンドラをここで実行する
       ansible.builtin.meta: flush_handlers
@@ -209,6 +227,15 @@
         chdir: "{{ app_dir }}"
         stdin: "{{ vault_sudo_password | default('') }}"
       when: app_build | bool
+
+    - name: ゲートウェイのイメージを取得する
+      ansible.builtin.command:
+        cmd: sudo -S -p '' docker compose -f {{ compose_file }} pull gateway
+        chdir: "{{ app_dir }}"
+        stdin: "{{ vault_sudo_password | default('') }}"
+      register: gateway_pull
+      changed_when: >-
+        'Downloaded newer image' in ((gateway_pull.stdout | default('')) ~ (gateway_pull.stderr | default('')))
 
     - name: スタックを起動する
       ansible.builtin.command:
@@ -231,6 +258,24 @@
       until: health.status | default(0) == 200
       retries: 60
       delay: 10
+
+    # 初回とスキーマ変更時に適用する（gateway migrate は冪等。serve は自動実行しない）。
+    - name: ゲートウェイの DB マイグレーションを実行する
+      ansible.builtin.command:
+        cmd: sudo -S -p '' docker compose -f {{ compose_file }} run --rm --no-deps gateway migrate
+        chdir: "{{ app_dir }}"
+        stdin: "{{ vault_sudo_password | default('') }}"
+      changed_when: false
+
+    - name: ゲートウェイの /healthz が 200 を返すまで待つ
+      ansible.builtin.uri:
+        url: "https://chatgpt.{{ app_domain }}/healthz"
+        status_code: 200
+        return_content: false
+      register: gateway_health
+      until: gateway_health.status | default(0) == 200
+      retries: 30
+      delay: 5
 
     # デプロイが通ってから書く。build や health で失敗したときに
     # 「新しい commit が動いている」と嘘をつかないため。

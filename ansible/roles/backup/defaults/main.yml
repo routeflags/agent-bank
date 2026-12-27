@@ -28,6 +28,15 @@ backup_keep: 14
 # 追記し続けてよい。
 backup_log: /var/log/agent-bank/db-backup.log
 backup_log_dir: /var/log/agent-bank
+
+# --- ChatGPT プラグイン用 MCP ゲートウェイ（documents/plans/20261228_gateway_placement.md） ---
+# gateway-db（PostgreSQL）のダンプ世代数。DB を失うと全 ChatGPT 接続が再認可になる。
+gateway_backup_keep: 30
+# 期限切れの認可一時データ・トークン・監査ログ・レートカウンタを削除する日次 cron
+# （gateway cleanup。serve からの定期実行は無い）。
+gateway_cleanup_log: /var/log/agent-bank/gateway-cleanup.log
+gateway_cleanup_minute: "40"
+gateway_cleanup_hour: "3"
 # /var/log 配下の慣例に合わせる（adm グループはログを読むためのもの）。
 backup_log_group: adm
 # logrotate の世代数。Issue #184 で「ログは最低 6 か月」に揃えた（8 → 26 週

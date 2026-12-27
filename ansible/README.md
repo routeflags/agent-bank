@@ -1057,6 +1057,11 @@ sudo docker system df
 | rsync の除外に `config/database.yml` | 本番は `DATABASE_URL` 方式で `database.yml` を持たない。ローカルの（開発 DB 向きの）`database.yml` を送ると Rails は `DATABASE_URL` よりそちらを優先する。`deploy_production.sh` と一致させた |
 | rsync の除外に `REVISION` | `--delete` で毎回消えないようにする（下記） |
 | `build web worker` | worker は web と同じ Dockerfile だが別イメージ。web だけ build すると worker が旧コードのまま動き続ける（Issue #181。`deploy_production.sh` 側は先に修正済み） |
+| `pull gateway`（GHCR） | ChatGPT プラグイン用 MCP ゲートウェイは別リポジトリのイメージを使う。タグは `.env` の `GATEWAY_IMAGE_TAG`（vars の `gateway_image_tag`、現在 `0.1.0`）で固定する。 |
+| `gateway migrate`（`run --rm --no-deps gateway migrate`） | ゲートウェイのスキーマ作成・更新は `serve` が自動実行しない。`gateway migrate` は冪等なのでデプロイのたびに流す。 |
+| ゲートウェイの必須 `.env` キー 3 つ | `GATEWAY_POSTGRES_PASSWORD` / `GATEWAY_TOKEN_ENCRYPTION_KEY` / `OPENAI_APPS_CHALLENGE_TOKEN`。無ければ `assert` で止める（値は検査しない）。 |
+| `Caddyfile` の `CHANGED:` を検出して caddy 再作成 | rsync の出力（`--out-format=CHANGED:%i:%n`）で `Caddyfile` が変わったかを判定する。`chatgpt.` ブロックの追加でも再作成が走る。 |
+| ゲートウェイの `/healthz` 200 待ち | Caddy 経由で `https://chatgpt.{{ app_domain }}/healthz`。DNS と TLS が先に必要。 |
 | Caddyfile 変更時は `up -d --force-recreate caddy` | Caddyfile は単一ファイルの bind mount。`restart` では古い inode を掴んだままで、ディスクと runtime がずれる（HTTPS を失った事故の原因） |
 | 稼働 commit を `/opt/agent-bank/REVISION` に書く（health が通ってから） | `.git` を送らないので、サーバー上でどの commit が動いているか分からない。rsync 元の `git rev-parse --short HEAD` を 1 行書く。build や health が失敗したときに「新しい commit が動いている」と嘘をつかないよう、**デプロイが通ってから**書く |
 
@@ -1081,6 +1086,10 @@ rsync は同じ内容を送る。`app.yml` は `app_domain` の有無に応じ�
 
 `app_domain` を空にすると `force_ssl` と矛盾するため、`app.yml` が
 `assert` で止める（`force_ssl=true` は `app_domain` 必須）。
+
+`Caddyfile` には apex ブロック・`www` リダイレクトのほかに、ChatGPT プラグイン用の
+`chatgpt.{$APP_DOMAIN:localhost}` ブロックがある（独立して `gateway:8080` へ転送）。
+`www.chatgpt.…` はサイトアドレスに含まれないので証明書も取得しない。
 
 ---
 

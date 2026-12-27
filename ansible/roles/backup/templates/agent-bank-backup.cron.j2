@@ -19,3 +19,10 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # KEEP は db_backup.sh が読む保持世代数（実態: 14）。
 {{ backup_schedule_minute }} {{ backup_schedule_hour }} * * * root cd {{ app_dir }} && KEEP={{ backup_keep }} bash {{ backup_script }} >> {{ backup_log }} 2>&1
+
+# ChatGPT プラグイン用 MCP ゲートウェイ（documents/plans/20261228_gateway_placement.md）
+# gateway-db のダンプは MySQL の 10 分後に取る。
+10 {{ backup_schedule_hour }} * * * root cd {{ app_dir }} && KEEP={{ gateway_backup_keep }} bash script/gateway_db_backup.sh >> {{ backup_log }} 2>&1
+# gateway cleanup（期限切れの認可データ・トークン・監査ログ・レートカウンタ）。
+# serve からの定期実行は無いので cron で回す。
+{{ gateway_cleanup_minute }} {{ gateway_cleanup_hour }} * * * root cd {{ app_dir }} && docker compose -f compose.production.yaml exec -T gateway /gateway cleanup >> {{ gateway_cleanup_log }} 2>&1

@@ -84,6 +84,17 @@ log_retention_days: 180
 # 切り上げなので、日数を変えても保持は 180 日を下回らない。
 log_logrotate_rotate: "{{ (log_retention_days / 7) | round(0, 'ceil') | int }}"
 
+# --- ChatGPT プラグイン用 MCP ゲートウェイ（documents/plans/20261228_gateway_placement.md）---
+# GHCR のイメージタグ（ゲートウェイリポジトリのリリースに合わせる）。
+gateway_image_tag: "0.1.0"
+# Caddy がゲートウェイへ接続するときの送信元 = lamprey のサブネット。
+# 実測（2026-12-28）: docker network inspect agent-bank_lamprey -> 172.18.0.0/16
+# 変わったときは次で再確認する:
+#   sudo docker network inspect agent-bank_lamprey --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}'
+gateway_trusted_proxy_cidrs: "172.18.0.0/16"
+# 監査ログの保持日数（仕様 §7）。
+gateway_audit_retention_days: 90
+
 # --- マルウェア対策（Issue #156 / roles/malware） ---
 # ClamAV（週次 systemd timer）と rkhunter（日次 systemd timer）を適用するか。
 # スキャン対象・スケジュール等の調整値は roles/malware/defaults/main.yml。

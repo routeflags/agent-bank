@@ -92,3 +92,33 @@
 www.{$APP_DOMAIN:localhost} {
 	redir https://{$APP_DOMAIN:localhost}{uri} permanent
 }
+
+# ChatGPT プラグイン用 MCP ゲートウェイ（documents/plans/20261228_gateway_placement.md）
+#
+# - apex ブロックとは独立。Permissions-Policy / COOP / CORP は Stripe や YouTube
+#   埋め込みなどアプリ前提の設定なので流用しない。
+# - ステートレス JSON 応答（GET /mcp は 405、SSE なし）なので flush_interval は
+#   不要。
+# - ゲートウェイ自身が nosniff / Cache-Control: no-store 等を付けるので、ここで
+#   上書きしない。
+chatgpt.{$APP_DOMAIN:localhost} {
+	reverse_proxy gateway:8080
+
+	# ゲートウェイのボディ上限（/mcp 256 KiB）より緩い後盾。
+	request_body {
+		max_size 1MB
+	}
+
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+		-X-Powered-By
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

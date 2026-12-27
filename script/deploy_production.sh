@@ -68,6 +68,8 @@ cd "$REMOTE_DIR"
 # worker は web と同じ Dockerfile だが別イメージとしてタグ付けされる。
 # web だけを build すると worker が旧コードのまま稼働し続けるため、両方 build する。
 sudo_run docker compose -f "$COMPOSE_FILE" build web worker
+# ChatGPT プラグイン用 MCP ゲートウェイのイメージを取得する（GHCR のタグは .env の GATEWAY_IMAGE_TAG）。
+sudo_run docker compose -f "$COMPOSE_FILE" pull gateway
 # `up -d` は `depends_on: condition: service_healthy` を満たすまで待つ。web の
 # 起動（マイグレーション + Passenger）が長引くと healthcheck の retries を使い
 # 切って unhealthy と判定され、ここで異常終了して caddy が起動しないまま
@@ -98,6 +100,8 @@ for i in $(seq 1 60); do
       # 2/4 で依存関係のヘルス待ちにより起動できなかったサービス（caddy 等）を
       # ここで起動する。既に起動済みのサービスには影響しない。
       sudo_run docker compose -f "$COMPOSE_FILE" up -d
+      # ゲートウェイの DB マイグレーション（冪等）。serve は自動実行しない。
+      sudo_run docker compose -f "$COMPOSE_FILE" run --rm --no-deps gateway migrate
       exit 0 ;;
   esac
   sleep 10

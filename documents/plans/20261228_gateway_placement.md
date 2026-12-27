@@ -332,6 +332,9 @@ volumes:
 - スキーマ作成はゲートウェイの起動時（または `docker compose run --rm gateway <migrate>`）
   に寄せる。ここでは「`web` の `RUN_DB_MIGRATE` に相当するものをゲートウェイ側に
   用意する」とだけ決めておく（実装側）。
+- **実装（2026-12-28）**: `serve` は自動マイグレーションしないため、`app.yml` と
+  `script/deploy_production.sh` が `docker compose run --rm --no-deps gateway migrate`
+  をデプロイのたびに実行する（冪等）。
 
 ### 6.5 ネットワーク分離（任意・§15 Q5）
 
@@ -542,6 +545,17 @@ gateway_audit_retention_days: 90
 
    `script/smoke_check.rb`（既存 21 項目）は変えない。ゲートウェイは別サービスなので、
    app.yml 側の 1 タスクにした。
+
+6. **DB マイグレーション**（`スタックを起動する` の後、`/healthz` 待ちの前）:
+
+   ```yaml
+       - name: ゲートウェイの DB マイグレーションを実行する
+         ansible.builtin.command:
+           cmd: sudo -S -p '' docker compose -f {{ compose_file }} run --rm --no-deps gateway migrate
+           chdir: "{{ app_dir }}"
+           stdin: "{{ vault_sudo_password | default('') }}"
+         changed_when: false
+   ```
 
 ### 10.3 バックアップ（`roles/backup` + `script/gateway_db_backup.sh`）
 
