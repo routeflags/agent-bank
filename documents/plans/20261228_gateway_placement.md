@@ -4,7 +4,7 @@
 - 対象: `chatgpt.rakuichi-rakumon.jp` に置く **MCP ゲートウェイの配置**（DNS / Caddy / compose / Ansible / `.env` / バックアップ / 監視 / カットオーバー）
 - ゲートウェイの**アプリ実装は別タスク**（別リポジトリ・別デプロイ）。この文書は agent-bank 側の配置だけを扱う
 - 仕様の正本: ec-cube-ai-chat-assistant42 リポジトリの `Documents/GATEWAY_IMPLEMENTATION_PLAN.md`（§14.4 が本配置の決定）。プラグイン側の店舗 MCP（`/mcp` + OAuth）は 1.4.1 以降が前提
-- 決定済み（オーナー / 前スレッド回答）: 本番 origin `https://chatgpt.rakuichi-rakumon.jp`、この VPS（`rakuichi-rakumon.jp` / `153.126.189.79`）に Docker サービスとして同居、Caddy は独立ブロック、`lamprey` ネットワークに追加、DNS は A `chatgpt` → `153.126.189.79`、`GATEWAY_BASE_URL` は公開後固定
+- 決定済み（オーナー / 前スレッド回答）: 本番 origin `https://chatgpt.rakuichi-rakumon.jp`、この VPS（`rakuichi-rakumon.jp` / `153.126.189.79`）に Docker サービスとして同居、Caddy は独立ブロック、`lamprey` ネットワークに追加、DNS は A `chatgpt` → `153.126.189.79`、`GATEWAY_BASE_URL` は公開後固定、**実装言語は Go（クリーンアーキテクチャー、§17）**
 
 ---
 
@@ -12,8 +12,8 @@
 
 | # | 論点 | 提案 | 一言の理由 |
 |---|---|---|---|
-| 1 | イメージ取得 | **別リポジトリで CI ビルド → GHCR（private）へ push**。compose は `image:` で参照（タグ固定）し、デプロイ時に `compose pull` | VPS は 1.9GiB で swap 767MiB 使用中。Node のビルドを VPS で回さない。コードの正本と実行物を分ける |
-| 2 | compose サービス | `gateway`（Node / 8080）と `gateway-db`（`postgres:17-alpine`）を `lamprey` に追加。ホストへポート公開なし | 既存 5 サービスと同じ流儀。UFW / パケットフィルタ変更不要 |
+| 1 | イメージ取得 | **別リポジトリで CI ビルド → GHCR（private）へ push**。compose は `image:` で参照（タグ固定）し、デプロイ時に `compose pull` | VPS は 1.9GiB で swap 767MiB 使用中。Go のビルドを VPS で回さない。コードの正本と実行物を分ける |
+| 2 | compose サービス | `gateway`（Go / 8080）と `gateway-db`（`postgres:17-alpine`）を `lamprey` に追加。ホストへポート公開なし | 既存 5 サービスと同じ流儀。UFW / パケットフィルタ変更不要 |
 | 3 | DB 共用 | **不可**（既存は MariaDB 11.4、仕様は PostgreSQL 15+）。専用コンテナ・専用ロール・専用 DB・専用ボリューム | 接続エンジンが違う。テナント／接続／監査ログはゲートウェイの信頼境界に置く |
 | 4 | `TRUSTED_PROXY_CIDRS` | `172.18.0.0/16`（実測した `agent-bank_lamprey` のサブネット） | Caddy はこのブリッジ上で `172.18.0.x` から接続する |
 | 5 | シークレット | VPS の `/opt/agent-bank/.env`（600）に `GATEWAY_*` を追加。compose は**明示 `environment:` で必要な値だけ**渡す（`env_file: .env` は使わない） | Stripe / DB / SECRET_KEY_BASE をゲートウェイに渡さない |
@@ -21,6 +21,7 @@
 | 7 | バックアップ | `script/gateway_db_backup.sh`（`pg_dump` → gzip）を新設し、既存 cron に 1 行追加。KEEP=30 | 失うと全 ChatGPT 接続が再認可になる。MySQL の 18:00 の 10 分後に回す |
 | 8 | Ansible | `app.yml`: managed_env / required_env_keys / `pull gateway` / **Caddyfile 差分時の caddy 再作成** | 現状の穴（§2.4）: rsync で変えた Caddyfile は caddy が古い inode を掴んだまま |
 | 9 | 管理画面 | 同一オリジンの `/admin`（別認証）を想定。IP 制限はゲートウェイ側か Caddy かは未決（§15 Q3） | 別ホストにすると Caddy ブロックと証明書がもう 1 組増える |
+| 10 | 実装 | **Go（クリーンアーキテクチャー）**。単一バイナリ・distroless・`gateway healthcheck`（§17） | 仕様 §12 #1 の未決（TS + Fastify 推奨）を置き換える。メモリとイメージが小さい |
 
 ---
 
@@ -30,6 +31,7 @@
 
 | 項目 | 内容 |
 |---|---|
+| 実装言語 | Go（クリーンアーキテクチャー、§17）。仕様 §12 #1 の未決を確定 |
 | 公開 URL | `https://chatgpt.rakuichi-rakumon.jp/mcp`（固定）。`GATEWAY_BASE_URL` は `https://chatgpt.rakuichi-rakumon.jp`。Host ヘッダから組み立てない |
 | 公開パス | `/.well-known/oauth-protected-resource`（＋ `/mcp`）、`/.well-known/oauth-authorization-server`、`/.well-known/openai-apps-challenge`、`/oauth/*`（authorize / store/callback / store/consent / token / revoke / register / client.json）、`/mcp`、`/healthz`、管理用 API / 画面 |
 | プロトコル | Stateless Streamable HTTP（JSON 応答）。`GET /mcp` は 405、`OPTIONS /mcp` は 204。**SSE は使わない**（`flush_interval` 不要） |
@@ -106,7 +108,7 @@ rsync はファイルを新しい inode で置き換えるため、**caddy は�
 ```mermaid
 flowchart LR
   C["ChatGPT / Codex"] -->|"HTTPS (OAuth 2.1 + MCP)"| P["Caddy :443 (chatgpt.rakuichi-rakumon.jp)"]
-  P -->|"reverse_proxy gateway:8080"| G["gateway (Node / Fastify)"]
+  P -->|"reverse_proxy gateway:8080"| G["gateway (Go, :8080)"]
   G -->|"postgres://gateway-db:5432/gateway"| D[("gateway-db (postgres:17-alpine)")]
   G -->|"HTTPS (store OAuth + /mcp)"| S["店舗 EC-CUBE (www.thch-vape.shop 等)"]
 ```
@@ -222,6 +224,8 @@ Caddy は `reverse_proxy` で `X-Forwarded-For` と `X-Forwarded-Proto` を付�
     # .env を丸ごと渡さない（env_file を使わない）。必要な値だけ明示する。
     environment:
       PORT: "8080"
+      # Go ランタイムのソフト上限。cgroup の mem_limit より少し内側に置く（§17.8）。
+      GOMEMLIMIT: "96MiB"
       GATEWAY_BASE_URL: ${GATEWAY_BASE_URL}
       # .env の DATABASE_URL は Rails の MySQL。ここで PostgreSQL の URL を組み立てる。
       DATABASE_URL: "postgres://gateway:${GATEWAY_POSTGRES_PASSWORD}@gateway-db:5432/gateway"
@@ -236,17 +240,14 @@ Caddy は `reverse_proxy` で `X-Forwarded-For` と `X-Forwarded-Proto` を付�
       gateway-db:
         condition: service_healthy
     healthcheck:
-      test:
-        - CMD
-        - node
-        - -e
-        - "fetch('http://127.0.0.1:8080/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      # distroless にはシェルも curl も無いので、同じバイナリのサブコマンドで叩く（§17.7）。
+      test: ["CMD", "/gateway", "healthcheck"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 20s
     # 初期値。M0 で docker stats を実測してから決める（compose 冒頭のコメントどおり）。
-    mem_limit: 256m
+    mem_limit: 128m
     logging:
       driver: json-file
       options:
@@ -259,9 +260,10 @@ Caddy は `reverse_proxy` で `X-Forwarded-For` と `X-Forwarded-Proto` を付�
 - **`caddy` の `depends_on` に `gateway` を足さない。** 足すとゲートウェイが
   起動しないときに caddy まで起動せず、apex が落ちる。ゲートウェイ停止時は
   `chatgpt.…` だけが 502 になればよい。
-- healthcheck は **Node の `fetch` を使う**（Alpine ベースでも curl / wget の有無に
-  依存しない。Node 22 ならグローバル `fetch` がある）。`/healthz` は DB 接続確認を
-  含むので、これが通ればゲートウェイと DB の両方が生きている。
+- healthcheck は **ゲートウェイ自身の `healthcheck` サブコマンド**（`GET
+  http://127.0.0.1:8080/healthz` を叩いて 0/1 で返す）。distroless にはシェルも
+  curl も無い。`/healthz` は DB 接続確認を含むので、これが通ればゲートウェイと
+  DB の両方が生きている。
 - `mem_limit` は Compose の非 swarm 用キー（[compose.production.yaml](../../compose.production.yaml#L28)
   の TODO コメントが `mem_limit` を指している）。
 
@@ -349,7 +351,7 @@ volumes:
 | 認証 | private の場合は `/root/.docker/config.json` に読み取り用 PAT を置く（compose は sudo で動くため**root の**設定を見る）。`sudo docker login ghcr.io -u <user> --password-stdin` に PAT を標準入力で渡す |
 
 - `--platform linux/amd64` で push する（VPS は x86_64）。
-- 依存ロック（`package-lock.json`）を含むビルド。CI で脆弱性チェック（仕様 §8）。
+- 依存ロック（`go.mod` / `go.sum`）を固定し、`CGO_ENABLED=0` で build（§17.8）。CI は `go test -race ./...` / `go vet` / `govulncheck` を回す（仕様 §8）。
 - ロールバックは `gateway_image_tag` を戻して再デプロイ（`compose up -d` がイメージ
   差分で gateway を再作成する）。
 
@@ -361,8 +363,9 @@ volumes:
 - 既存の `web` / `worker` と同じ流儀ではあるが、`rsync --delete` はこの
   リポジトリを `/opt/agent-bank` に送るので、別リポジトリのソースを送る経路を
   もう 1 本足す必要がある。
-- Node の `npm ci` とビルドが 1.9GiB（swap 767MiB 使用中）の VPS で走る。既存の
-  Rails のアセットビルドと重なると OOM リスクがある。
+- Go のビルド（`go build`）は軽いが、モジュール取得とキャッシュ、既存の Rails の
+  アセットビルドとの同時実行を 1.9GiB（swap 767MiB 使用中）の VPS に載せる利点が
+  無い。
 - どちらでも動くのは確かだが、リリースの再現性とロールバックのしやすさで 7.1 が勝る。
 
 ---
@@ -395,13 +398,13 @@ volumes:
 | `GATEWAY_POSTGRES_PASSWORD` | DB ロール `gateway` のパスワード | VPS で `openssl rand -hex 32`（**16 進**。URL に埋め込むため `%`・`/`・`$` を避ける） | `ALTER ROLE` + `.env` + gateway 再作成（§9.4） |
 | `GATEWAY_TOKEN_ENCRYPTION_KEY` | 店舗トークンの暗号化鍵（32 バイト）+ 鍵 ID | VPS で `printf 'k1:%s\n' "$(openssl rand -base64 32)"`。形式は実装と合わせる（鍵 ID を前置き） | 鍵 ID を増やして再暗号化（仕様 §4）。`.env` に新旧を並べる形式にするかは実装側と合意 |
 | `OPENAI_APPS_CHALLENGE_TOKEN` | `/.well-known/openai-apps-challenge` の平文 | OpenAI の提出画面で提示される値。未設定なら 404（実装仕様） | 審査ごとに差し替え |
-| `GATEWAY_ADMIN_PASSWORD`（名前は実装次第） | 管理画面の初期管理者 | 手元で生成して VPS の `.env` へ | 管理画面から変更 |
+| `GATEWAY_ADMIN_USER` / `GATEWAY_ADMIN_PASSWORD_HASH` | 管理画面の管理者（argon2id の PHC 文字列。`gateway hash-password` で生成） | 手元で生成して VPS の `.env` へ | ハッシュを差し替えて recreate |
 | `GATEWAY_IMAGE_TAG` | 取得するイメージのタグ | `vars.yml` の `gateway_image_tag` から ansible が書く | リリースごと |
 | `GATEWAY_BASE_URL` | origin 固定 | ansible（`https://chatgpt.{{ app_domain }}`） | **公開後は変更不可** |
 | `TRUSTED_PROXY_CIDRS` | 信頼するプロキシ | ansible（§5.2） | ネットワーク変更時 |
 | `AUDIT_RETENTION_DAYS` | 監査ログ保持（既定 90） | ansible | ポリシー変更時 |
 
-- **手入力が要るのは秘密の 3〜4 行だけ**（表の 1〜4 行目）。残りは `app.yml` の
+- **手入力が要るのは秘密の 4〜5 行だけ**（表の 1〜4 行目）。残りは `app.yml` の
   `managed_env` が `.env` に書く（`lineinfile` は無い行を末尾に足す）。
 - 秘密を書くときは `ssh` で入って `vi` などで編集する。**シェル変数に代入しない・
   `bash -x` で作業しない**（`AGENTS.md`「7. 秘密情報の扱い」）。
@@ -436,7 +439,7 @@ ls -l .env                       # -rw------- を確認
 | `GATEWAY_POSTGRES_PASSWORD` | `sudo docker compose exec gateway-db psql -U gateway -d gateway -c "ALTER ROLE gateway PASSWORD '<新>'"` → `.env` を更新 → `up -d --force-recreate gateway`（`gateway-db` は再作成不要。`POSTGRES_PASSWORD` は初回初期化にしか効かない） |
 | `GATEWAY_TOKEN_ENCRYPTION_KEY` | 仕様の鍵 ID 方式に従い、新鍵を追加 → 再暗号化 → 旧鍵を外す。旧鍵を失うと保存済み店舗トークンが復号できず、全接続が再認可になる |
 | `OPENAI_APPS_CHALLENGE_TOKEN` | `.env` 更新 → `up -d --force-recreate gateway` |
-| `GATEWAY_ADMIN_*` | 管理画面から変更（初期値の `.env` は使わない） |
+| `GATEWAY_ADMIN_PASSWORD_HASH` | 新しいハッシュを `.env` に書いて `up -d --force-recreate gateway`（管理画面からのパスワード変更は初回は設けない） |
 
 `.env` は `app.yml` が 1 世代だけ `.env.bak` に退避する。より古い値は残らないので、
 ローテーション前後に控えが必要なら別途保管する。
@@ -481,6 +484,8 @@ gateway_audit_retention_days: 90
        - GATEWAY_POSTGRES_PASSWORD
        - GATEWAY_TOKEN_ENCRYPTION_KEY
        - OPENAI_APPS_CHALLENGE_TOKEN
+       - GATEWAY_ADMIN_USER
+       - GATEWAY_ADMIN_PASSWORD_HASH
    ```
 
    `required_env_keys` の assert は `lineinfile` より**前**に走るので、`.env` への
@@ -569,7 +574,7 @@ gateway_audit_retention_days: 90
 
 | 層 | 何を見るか |
 |---|---|
-| compose healthcheck | `GET http://127.0.0.1:8080/healthz`（Node の `fetch`）。`depends_on` は `gateway-db` の `pg_isready` |
+| compose healthcheck | コンテナ内で `/gateway healthcheck`（`GET http://127.0.0.1:8080/healthz`）。`depends_on` は `gateway-db` の `pg_isready` |
 | `app.yml` | `GET https://chatgpt.{{ app_domain }}/healthz` が 200（デプロイのたび） |
 | VPS 上 | `docker compose ps` に `gateway` / `gateway-db` が healthy で出る |
 | ログ | `docker compose logs gateway`（JSON を stdout、json-file 10m×3）。失敗はここを見る |
@@ -581,12 +586,12 @@ gateway_audit_retention_days: 90
 
 | 項目 | 見積もり | 根拠 |
 |---|---|---|
-| `gateway` の常駐メモリ | 60〜150 MiB（ピーク 250 MiB 未満） | Node 22 + Fastify + pg pool。`mem_limit: 256m` は実測までの上限 |
+| `gateway` の常駐メモリ | 15〜40 MiB（ピークも 100 MiB 未満） | Go の単一バイナリ + pgxpool。`GOMEMLIMIT=96MiB` / `mem_limit: 128m` は実測までの上限 |
 | `gateway-db` の常駐メモリ | 90〜130 MiB | `shared_buffers=64MB` + プロセス + 接続数個。`mem_limit: 192m` |
-| 追加メモリ合計 | 約 150〜280 MiB（上限 448 MiB） | 実測 926 MiB used / 1034 MiB available / swap 767 MiB used。上限まで使うと合計 ~1.4 GiB。**swap 使用が増える前提で実測すること** |
-| ディスク（イメージ） | +400〜500 MB | `postgres:17-alpine` ≈ 270MB、Node イメージ ≈ 150〜250MB |
+| 追加メモリ合計 | 約 105〜170 MiB（上限 320 MiB） | 実測 926 MiB used / 1034 MiB available / swap 767 MiB used。上限まで使っても合計 ~1.25 GiB。**swap 使用が増える前提で実測すること** |
+| ディスク（イメージ） | +300〜350 MB | `postgres:17-alpine` ≈ 270MB、Go の distroless イメージ ≈ 30MB（§17.8） |
 | ディスク（DB） | 数 MB〜数百 MB | 下表 |
-| ディスク空き | 49 GB | 影響は小さい。ただし**タグ付きイメージは消さない運用**（ansible/README §12）なので、ゲートウェイのリリースごとに ~200MB 増える |
+| ディスク空き | 49 GB | 影響は小さい。ただし**タグ付きイメージは消さない運用**（ansible/README §12）なので、ゲートウェイのリリースごとに ~30MB 増える |
 
 ### DB サイズの見積もり
 
@@ -617,7 +622,7 @@ gateway_audit_retention_days: 90
 | # | 作業 | 場所 | 確認 |
 |---|---|---|---|
 | 1 | A `chatgpt` → `153.126.189.79` を追加 | さくらのDNS | `dig +short chatgpt.rakuichi-rakumon.jp @1.1.1.1` |
-| 2 | `.env` に秘密を追記（§9.3） | VPS | `grep -cE '^(GATEWAY_POSTGRES_PASSWORD|GATEWAY_TOKEN_ENCRYPTION_KEY|OPENAI_APPS_CHALLENGE_TOKEN)=' .env` が 3（値は見ない） |
+| 2 | `.env` に秘密を追記（§9.3） | VPS | `grep -cE '^(GATEWAY_POSTGRES_PASSWORD|GATEWAY_TOKEN_ENCRYPTION_KEY|OPENAI_APPS_CHALLENGE_TOKEN|GATEWAY_ADMIN_USER|GATEWAY_ADMIN_PASSWORD_HASH)=' .env` が 5（値は見ない） |
 | 3 | GHCR の読み取り用の認証を置く（private の場合） | VPS | `/root/.docker/config.json` が存在（中身は見ない） |
 | 4 | 実装（compose / Caddyfile / ansible）を反映 | リポジトリ | `--check` → 本体（`--diff` は付けない） |
 | 5 | 検証（§13.3） | 手元 / VPS | 全部通る |
@@ -707,8 +712,8 @@ sudo_run docker compose -f compose.production.yaml exec gateway-db \
 |---|---|---|---|
 | Q1 | イメージの置き場と名前。GHCR の package を private にするか public にするか | `ghcr.io/routeflags/agent-bank-gateway`・**private**・読み取り PAT を `/root/.docker/config.json` に置く | 実装（リポジトリ名）/ オーナー（private か） |
 | Q2 | ゲートウェイの待受ポートと、管理画面の公開範囲 | `8080`。管理画面は同一オリジンの `/admin`（別認証）。IP 制限はゲートウェイ側で行う | 実装 |
-| Q3 | 管理画面の初期管理者の渡し方 | `.env` の `GATEWAY_ADMIN_*` を初回だけ使う（名前は実装に合わせる） | 実装 |
-| Q4 | `mem_limit` の初期値と見直し | `gateway: 256m` / `gateway-db: 192m`。M0 と M6 で `docker stats` を実測して確定 | オーナー（承認）/ 実測は実装 |
+| Q3 | 管理画面の管理者の渡し方 | `.env` の `GATEWAY_ADMIN_USER` / `GATEWAY_ADMIN_PASSWORD_HASH`（argon2id）。管理画面からのパスワード変更は初回は設けない | 実装 |
+| Q4 | `mem_limit` の初期値と見直し | `gateway: 128m` / `gateway-db: 192m`。M0 と M6 で `docker stats` を実測して確定 | オーナー（承認）/ 実測は実装 |
 | Q5 | ネットワークを分けるか | 既定は合意どおり `lamprey`。最小権限を優先するなら専用ブリッジ（§6.5） | オーナー |
 | Q6 | `TRUSTED_PROXY_CIDRS` の固定 | `172.18.0.0/16` を `vars.yml` に置く（ipam 固定はしない） | オーナー（現状で可か） |
 | Q7 | `GATEWAY_BASE_URL` の持ち方 | `app_domain` から導出（`https://chatgpt.{{ app_domain }}`）。`app_domain` の変更は実質禁止と注記 | オーナー |
@@ -737,9 +742,198 @@ sudo_run docker compose -f compose.production.yaml exec gateway-db \
 DNS のレコード追加（さくらのDNS）だけはオーナー作業。VPS と `.env` への秘密の
 記入も運用者（オーナー）が行う。
 
+ゲートウェイ側リポジトリの成果物（`Dockerfile`・`tool-catalog.json`・CI・Go の
+実装）は §17。
+
 ---
 
-## 17. 参考
+## 17. ゲートウェイ実装設計（Go + クリーンアーキテクチャー）
+
+仕様 §12 #1 の「実装言語・スタック（未決）」は **Go + クリーンアーキテクチャー**
+に決めた（オーナー決定）。この節は、配置設計（§1〜§16）と噛み合う範囲で、
+ゲートウェイ側リポジトリの実装の形を定める。実装そのものは別リポジトリ・別タスク。
+
+### 17.1 言語・実行形
+
+| 項目 | 決定 |
+|---|---|
+| 言語 | Go（着手時に最新の安定版を `go.mod` で固定） |
+| 実行形 | 単一バイナリ（`CGO_ENABLED=0`）。`gcr.io/distroless/static-debian12:nonroot` に置く（CA 証明書入り・シェル無し・nonroot） |
+| 待受 | `PORT`（既定 8080）。§6.1 の compose と一致させる |
+| サブコマンド | `gateway serve`（既定）/ `gateway migrate` / `gateway healthcheck` / `gateway hash-password` / `gateway cleanup`（任意） |
+| 依存 | 標準ライブラリ中心。追加は `github.com/jackc/pgx/v5`（+ `pgxpool`）と `golang.org/x/crypto`（argon2）だけ |
+| 外部フレームワークを入れない理由 | エンドポイントは 13 本。標準の `net/http`（Go 1.22+ の `GET /path` パターン）、`html/template`、`log/slog`、`crypto/*`、`net/netip` で足りる。依存を減らすことが仕様 §8 のサプライチェーン要件にも合う |
+
+### 17.2 レイヤと依存方向
+
+```mermaid
+flowchart LR
+  D["delivery/http（ハンドラ・ミドルウェア・テンプレート）"] --> U["usecase（フロー・ポート定義）"]
+  U --> M["domain（エンティティ・値オブジェクト・エラー）"]
+  A1["adapter/postgres"] --> U
+  A2["adapter/store（店舗 OAuth / MCP）"] --> U
+  A3["adapter/crypto / clock / rand / catalog"] --> U
+  C["cmd/gateway（composition root）"] --> D
+  C --> A1
+  C --> A2
+  C --> A3
+```
+
+- **依存は内側へだけ**。`domain` は標準ライブラリだけ（`net/url`・`net/netip`・`time`・`crypto/rand` 程度）。`usecase` は `domain` にだけ依存し、外部 I/O は自分が定義した**ポート（interface）**越しに使う。
+- **adapter はポートの実装**。`postgres` / `store` / `crypto` は `usecase` が定義した interface を満たす。SQL・HTTP・鍵形式などの都合を内側に漏らさない。
+- **delivery は HTTP の都合だけ**を扱う（パース・認証ヘッダ・ステータス・JSON-RPC の封筒）。業務判断は usecase に置く。
+- **composition root は `cmd/gateway/main.go`**。設定読込・マイグレーション・DI・HTTP サーバ起動・シグナル処理を行う。
+- トランザクション境界は **usecase**（`TxManager.WithinTx(ctx, func(r Repos) error)`）。adapter はトランザクションを跨がない。
+
+### 17.3 ディレクトリ構成（ゲートウェイ側リポジトリ）
+
+```text
+gateway/
+├── cmd/gateway/main.go              # composition root とサブコマンド
+├── internal/
+│   ├── domain/
+│   │   ├── tenant.go   connection.go   client.go
+│   │   ├── authrequest.go   storeauthflow.go   pending.go
+│   │   ├── token.go   audit.go
+│   │   └── storeurl.go   scope.go   errors.go
+│   ├── usecase/
+│   │   ├── port.go                  # リポジトリ・外部クライアント・暗号・時計・乱数・カタログ
+│   │   ├── tenant.go                # 登録・所有確認・承認・停止・再確認
+│   │   ├── authorize.go             # /oauth/authorize・店舗認可・/oauth/store/*・同意
+│   │   ├── token.go                 # /oauth/token・/oauth/revoke・DCR
+│   │   ├── mcp.go                   # initialize / notifications / ping / tools/list / tools/call
+│   │   └── admin.go                 # 管理画面・監査検索
+│   ├── adapter/
+│   │   ├── postgres/                # pgxpool 実装・TxManager・マイグレーション（embed）
+│   │   ├── store/                   # 店舗 OAuth / MCP クライアント（SSRF 安全な dialer）
+│   │   ├── crypto/                  # AES-256-GCM・SHA-256・argon2id
+│   │   ├── clock/  rand/
+│   │   └── catalog/                 # tool-catalog.json（go:embed）
+│   └── delivery/http/
+│       ├── router.go  middleware.go
+│       ├── wellknown.go  oauth.go  store.go  consent.go
+│       ├── mcp.go  admin.go  health.go
+│       └── templates/               # authorize / consent / error（go:embed）
+├── migrations/                      # 連番 SQL
+├── tool-catalog.json
+├── Dockerfile
+└── go.mod / go.sum
+```
+
+### 17.4 ドメインの要点
+
+- **値オブジェクト**
+  - `StoreURL`: 構築時に正規化（スキーム・ホストを小文字化、既定ポート除去）し、`https` のみ・ポート 443 のみ・クエリ / フラグメント / userinfo 禁止・IP リテラル禁止・パスは保持。`Origin()` を持ち、`GATEWAY_BASE_URL` と origin が一致するテナントを拒否（仕様 D13）。
+  - `Scope`: `catalog.read` / `orders.read` の 2 値だけを定義（`orders.write` は型に含めない）。
+  - `Token`: 平文は発行時に 1 回だけ返し、保存は `TokenHash`（SHA-256 の 16 進）。
+- **エンティティ**: `Tenant`（`pending` / `active` / `suspended`）、`Connection`（`active` / `needs_reauth` / `revoked`、スコープ、店舗トークンは暗号文のまま保持）、`OAuthClient`、`AuthRequest`（10 分・1 回限り）、`StoreAuthFlow` / `PendingConnection`（10 分）、`AuditLog`。
+- **不変条件**: 1 接続 = 1 テナント = 1 クライアント。`Tenant` が `active` でなければ認可も `tools/call` も拒否。リフレッシュの再利用を検出したら接続ごと失効。
+- **ドメインエラー**: `ErrNotFound` / `ErrExpired` / `ErrReplay` / `ErrInvalidScope` / `ErrTenantSuspended` / `ErrConsentDenied` / `ErrInvalidToken` / `ErrStoreUnavailable`。HTTP / JSON-RPC への写像は delivery の表で行う。
+
+### 17.5 ユースケースとポート
+
+| ユースケース | 主な流れ | 主なポート |
+|---|---|---|
+| `tenant.Register` / `VerifyOwnership` / `Approve` / `Suspend` / `Recheck` | 事務。所有確認は `StoreMCPClient.ToolsList` で `serverInfo.name == "ec-mcp"` と 9 ツール名を確認 | `TenantRepo`, `StoreMCPClient`, `StoreOAuthClient`, `TokenCipher`, `Clock` |
+| `authorize.Start` | `/oauth/authorize` の検証（`client_id`・`redirect_uri` 完全一致・`scope`・PKCE S256・`resource`）→ `auth_requests` 保存 | `ClientRepo`, `AuthRequestRepo`, `Clock` |
+| `authorize.ToStore` | 店舗 URL の照合（active テナントのみ）→ 店舗 `/authorize` への 302 URL を組み立てる → `store_auth_flows` | `TenantRepo`, `StoreAuthFlowRepo`, `StoreOAuthClient` |
+| `authorize.StoreCallback` | `state` / `iss` 検証 → 店舗 `/token` で交換 → `pending_connections` → 同意画面 | `StoreAuthFlowRepo`, `PendingConnectionRepo`, `StoreOAuthClient`, `TokenCipher` |
+| `authorize.Consent` | 許可なら `connections` を作り認可コードを発行して ChatGPT へ 302（`iss` 付き）。拒否は `error=access_denied` | `PendingConnectionRepo`, `ConnectionRepo`, `AuthRequestRepo` |
+| `token.Exchange` | PKCE 検証・コード 60 秒・1 回限り・再利用で接続失効 → アクセス（1 時間）/リフレッシュ（30 日・回転） | `AuthRequestRepo`, `ConnectionRepo`, `TokenRepo` |
+| `token.Refresh` / `Revoke` | 回転と再利用検出。失効は店舗 `/revoke` をベストエフォート | `TokenRepo`, `ConnectionRepo`, `StoreOAuthClient` |
+| `client.Register` | DCR（公開クライアント・redirect_uri 制限・10 回/時/IP・総数上限） | `ClientRepo`, `RateLimiter` |
+| `mcp.Handle` | 認証 → メソッド分岐。`tools/call` のみスコープ検査 → 店舗トークン取得（期限切れなら refresh）→ `StoreMCPClient.CallTool` → 監査 | `TokenRepo`, `ConnectionRepo`, `TenantRepo`, `StoreMCPClient`, `ToolCatalog`, `AuditRepo`, `Clock` |
+| `admin.*` / `cleanup.Run` | 接続の一覧・失効、監査検索、期限切れ行の削除 | 各 Repo |
+
+ポート（`usecase/port.go`）は `TenantRepo` / `ClientRepo` / `ConnectionRepo` /
+`AuthRequestRepo` / `StoreAuthFlowRepo` / `PendingConnectionRepo` / `TokenRepo` /
+`AuditRepo` / `RateLimiter` / `TxManager` / `StoreOAuthClient` / `StoreMCPClient` /
+`ToolCatalog` / `TokenCipher` / `PasswordHasher` / `Clock` / `IDGen` / `Rand`。
+**interface は使う側（usecase）に置く**。
+
+### 17.6 アダプタの要点
+
+- **Postgres（`adapter/postgres`）**
+  - `pgxpool`（`MaxConns=10`、`statement_timeout=5s` を DSN か pool config で設定）。SQL は手書き。
+  - コード消費は `UPDATE auth_requests SET consumed_at = now() WHERE id = $1 AND consumed_at IS NULL RETURNING ...`、リフレッシュ回転は `SELECT ... FOR UPDATE` で同じ接続を直列化。どちらも 1 トランザクション。
+  - マイグレーションは `embed.FS` の連番 SQL を `schema_migrations` で管理し、`gateway migrate` で適用（起動時自動は `RUN_MIGRATIONS=true` のときだけ）。
+  - 期限切れ行の削除は `cleanup`（起動時 1 回 + 10 分ごとの ticker。単一インスタンス前提）。
+- **店舗クライアント（`adapter/store`）**
+  - SSRF 対策は**カスタム `DialContext`**: `net.Resolver` で解決 → 全アドレスを `netip.Addr` で判定（loopback / private / link-local / CGNAT `100.64.0.0/10` / multicast / unspecified `0.0.0.0/8` / ULA `fc00::/7` / IPv4-mapped `::ffff:0:0/96` を拒否）→ 解決した IP に固定して `tls.Dialer`（`ServerName = host`）。
+  - `http.Client` は `CheckRedirect: func(...) error { return http.ErrUseLastResponse }`、`Timeout: 15s`、`net.Dialer.Timeout: 3s`、応答は `io.LimitReader(resp.Body, 1<<20)`。`Resolver` と `Dialer` を差し替え可能にして SSRF 行列を単体テストする。
+  - 証明書検証は標準のまま（`InsecureSkipVerify` は使わない）。
+- **暗号（`adapter/crypto`）**
+  - 店舗トークン: AES-256-GCM（`crypto/aes` + `cipher.NewGCM`）。保存形式は `kid || nonce(12B) || ciphertext` を base64。`TOKEN_ENCRYPTION_KEY` は `kid:base64(32B)`（将来はカンマ区切りで複数鍵、先頭が現行）。
+  - トークン: `crypto/rand` 32 バイト → 64 文字の 16 進。ハッシュは SHA-256 の 16 進。
+  - 管理者パスワード: `golang.org/x/crypto/argon2`（PHC 文字列 `$argon2id$v=19$m=...,t=...,p=...$salt$hash`）。`gateway hash-password` で生成。
+- **ツールカタログ（`adapter/catalog`）**
+  - `tool-catalog.json` を `go:embed` して読み込み。`_meta.securitySchemes` による必要スコープの判定は usecase の `Scope` で行う。
+- **時計 / 乱数 / ID** は interface にして、テストでは固定値・連番を差し込む。
+
+### 17.7 HTTP の境界（`delivery/http`）
+
+- **ルーター**: 標準の `http.ServeMux`。`GET /mcp` に 405 を返すため、`/mcp` はメソッド無しで登録してハンドラ内で分岐（`OPTIONS` → 204、`GET` → 405、`POST` → 認証 → JSON-RPC）。
+- **ミドルウェア**（`http.Handler` のラップ）: リクエスト ID（`X-Request-Id` を返す）、構造化アクセスログ（`log/slog` の JSON。トークン・本文・認可コードは出さない）、パニック回復、タイムアウト、`http.MaxBytesReader`（`/mcp` 256 KiB、OAuth 16 KiB）、セキュリティヘッダ、レート制限。
+- **クライアント IP**: `RemoteAddr` を `netip.ParseAddrPort` し、`TRUSTED_PROXY_CIDRS` に含まれるときだけ `X-Forwarded-For` の右端から最初の未信頼ホップを採る（`netip.Prefix.Contains`）。監査ログには SHA-256 でハッシュして入れる。
+- **Content-Type**: `/mcp` は `application/json` と `application/octet-stream` のみ。それ以外は 415。
+- **未認証**: `WWW-Authenticate: Bearer resource_metadata="<BASE>/.well-known/oauth-protected-resource/mcp"`（トークン提示時は `error="invalid_token"` を付ける）。
+- **エラーの写像**: ドメインエラー → 表で 4xx / JSON-RPC エラーへ。内部エラーの文言は返さない。
+- **HTML（`/oauth/authorize`・同意画面・エラー）**: `html/template` の自動エスケープ。CSP は `default-src 'self'; style-src 'self'; form-action 'self'; base-uri 'none'`（外部リソースなし。CSS は埋め込みを `/static/` で配信する）。CSRF はフロー行に保持したランダム値と `SameSite=Lax` Cookie の二重化。
+- **サーバ設定**: `ReadHeaderTimeout 5s` / `ReadTimeout 10s` / `WriteTimeout 30s`（`tools/call` は店舗応答込みで最大 15 秒）/ `IdleTimeout 60s` / `MaxHeaderBytes 16 KiB`。SIGTERM で `Shutdown`。
+- **`/healthz`**: `pgxpool.Ping` を 2 秒のタイムアウトで呼び、OK なら 200、失敗なら 503。本文は最小限（詳細は返さない）。`gateway healthcheck` は同じ `/healthz` を HTTP で叩いて 0/1 を返す。
+
+### 17.8 Dockerfile とビルド（案）
+
+```dockerfile
+# ゲートウェイ側リポジトリ（例。ベースのタグは着手時の安定版に合わせる）
+FROM golang:1.24-alpine AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+ARG VERSION=dev
+RUN CGO_ENABLED=0 go build -trimpath \
+      -ldflags "-s -w -X main.version=${VERSION}" \
+      -o /out/gateway ./cmd/gateway
+
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=build /out/gateway /gateway
+USER nonroot:nonroot
+EXPOSE 8080
+ENTRYPOINT ["/gateway"]
+CMD ["serve"]
+```
+
+- `distroless/static` は CA 証明書と `/etc/passwd` を含むので、店舗への HTTPS と nonroot 実行がそのまま成立する。シェルは無いので、compose の healthcheck は `["CMD", "/gateway", "healthcheck"]`（§6.1）。
+- イメージサイズは約 30 MB（Node ベースの 150〜250 MB に対して小さい）。タグ付きイメージを残す運用（ansible/README §12）でもディスクの増え方が小さい。
+- 環境変数は起動時に検証して fail fast（`GATEWAY_BASE_URL` は https の origin でパスを持たない、`TRUSTED_PROXY_CIDRS` は CIDR として解釈できる、`TOKEN_ENCRYPTION_KEY` は 32 バイトに復号できる、`PORT` は 1〜65535、など）。
+- `GOMEMLIMIT=96MiB`（§6.1）でランタイムのソフト上限を cgroup の `mem_limit: 128m` より内側に置く。
+
+### 17.9 テスト
+
+| 種別 | 対象 | 手段 |
+|---|---|---|
+| Unit（domain） | StoreURL の正規化・SSRF 分類・スコープ・状態遷移 | table-driven の `go test`。`net/netip` の行列（`127.0.0.1`, `10.0.0.1`, `172.16.0.1`, `192.168.1.1`, `169.254.169.254`, `100.64.0.1`, `0.0.0.0`, `::1`, `fc00::1`, `::ffff:127.0.0.1`, マルチキャスト） |
+| Unit（usecase） | 認可・同意・トークン交換・回転・再利用検出・停止・MCP 分岐 | インメモリのフェイクポート |
+| Adapter（postgres） | リポジトリ・トランザクション・条件付き UPDATE（コード消費の単一性） | 使い捨ての Postgres（Docker / 一時スキーマ） |
+| HTTP（delivery） | メタデータ・401 + `WWW-Authenticate`・405・OPTIONS/CORS・HTML エスケープ・CSRF・レート制限 | `net/http/httptest` |
+| SSRF | 解決後に private 等を拒否・IP 固定・リダイレクト不追従・応答 1 MiB 上限 | フェイクの `Resolver` / `Dialer` |
+| Contract | `tool-catalog.json` とプラグイン `ProductToolDefinition`（9 ツール）の一致 | プラグイン側が書き出した JSON と突き合わせ（別リポジトリ） |
+| Integration | モック店舗（OAuth + MCP）で認可〜refresh〜revoke、店舗エラー・タイムアウト、テナント停止 | `httptest.Server` のモック店舗 |
+| 静的 | `gofmt` / `go vet ./...` / `govulncheck ./...`、ユニットは `-race` | CI |
+
+### 17.10 M0 の範囲と配置の関係
+
+配置（DNS / Caddy / compose / Ansible）を通すのに必要なのは、**M0 の `/healthz`
+（DB ping）と `gateway healthcheck` / `gateway migrate` だけ**。ここまでできれば
+§13.3 のうち `/healthz`・TLS 証明書・apex の回帰は先に確認できる。OAuth メタデータ・
+`401 + WWW-Authenticate`・`GET /mcp` の 405 などの検証は M1〜M2 の完了後に通る。
+M1 以降は同じコンテナ・同じイメージタグの更新で入る（`gateway_image_tag` を上げる
+だけ）。管理画面は M3。
+
+---
+
+## 18. 参考
 
 - 仕様の正本: ec-cube-ai-chat-assistant42 `Documents/GATEWAY_IMPLEMENTATION_PLAN.md`
   （特に §3 エンドポイント、§4 データモデル、§8 セキュリティ要件、§14.4 配置先）
