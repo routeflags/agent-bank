@@ -513,6 +513,9 @@ gateway_audit_retention_days: 90
    ```
 
    （`build web worker` の直後、`スタックを起動する` の前。）
+   private GHCR で読み取り認証が無い環境では、VPS に事前ロードした同タグの
+   イメージを使えるよう、先に `docker image inspect` でローカル有無を確認し、
+   無いときだけ pull する（実装は `app.yml` と `deploy_production.sh`）。
 
 4. **Caddyfile 差分で caddy を再作成**（§2.4 の穴）:
 

@@ -228,6 +228,16 @@
         stdin: "{{ vault_sudo_password | default('') }}"
       when: app_build | bool
 
+    - name: ゲートウェイのローカルイメージを確認する
+      ansible.builtin.command:
+        cmd: sudo -S -p '' docker image inspect ghcr.io/routeflags/agent-bank-gateway:{{ gateway_image_tag }}
+        stdin: "{{ vault_sudo_password | default('') }}"
+      register: gateway_local_image
+      changed_when: false
+      failed_when: false
+
+    # GHCR が private で読み取り認証が無い環境では、VPS に事前ロードした同タグのイメージを使う。
+    # ローカルに無いときだけ pull する（pull に失敗すればそのまま停止する）。
     - name: ゲートウェイのイメージを取得する
       ansible.builtin.command:
         cmd: sudo -S -p '' docker compose -f {{ compose_file }} pull gateway
@@ -236,6 +246,7 @@
       register: gateway_pull
       changed_when: >-
         'Downloaded newer image' in ((gateway_pull.stdout | default('')) ~ (gateway_pull.stderr | default('')))
+      when: (gateway_local_image.rc | default(1)) != 0
 
     - name: スタックを起動する
       ansible.builtin.command:

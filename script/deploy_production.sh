@@ -69,7 +69,11 @@ cd "$REMOTE_DIR"
 # web だけを build すると worker が旧コードのまま稼働し続けるため、両方 build する。
 sudo_run docker compose -f "$COMPOSE_FILE" build web worker
 # ChatGPT プラグイン用 MCP ゲートウェイのイメージを取得する（GHCR のタグは .env の GATEWAY_IMAGE_TAG）。
-sudo_run docker compose -f "$COMPOSE_FILE" pull gateway
+# private GHCR で認証が無い環境では、VPS に事前ロードした同タグのイメージを使う。
+GATEWAY_IMAGE_TAG=$(sed -n 's/^GATEWAY_IMAGE_TAG=//p' .env | head -1)
+if [ -z "$GATEWAY_IMAGE_TAG" ] || ! sudo_run docker image inspect "ghcr.io/routeflags/agent-bank-gateway:${GATEWAY_IMAGE_TAG}" >/dev/null 2>&1; then
+  sudo_run docker compose -f "$COMPOSE_FILE" pull gateway
+fi
 # `up -d` は `depends_on: condition: service_healthy` を満たすまで待つ。web の
 # 起動（マイグレーション + Passenger）が長引くと healthcheck の retries を使い
 # 切って unhealthy と判定され、ここで異常終了して caddy が起動しないまま

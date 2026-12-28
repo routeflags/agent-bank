@@ -1057,7 +1057,7 @@ sudo docker system df
 | rsync の除外に `config/database.yml` | 本番は `DATABASE_URL` 方式で `database.yml` を持たない。ローカルの（開発 DB 向きの）`database.yml` を送ると Rails は `DATABASE_URL` よりそちらを優先する。`deploy_production.sh` と一致させた |
 | rsync の除外に `REVISION` | `--delete` で毎回消えないようにする（下記） |
 | `build web worker` | worker は web と同じ Dockerfile だが別イメージ。web だけ build すると worker が旧コードのまま動き続ける（Issue #181。`deploy_production.sh` 側は先に修正済み） |
-| `pull gateway`（GHCR） | ChatGPT プラグイン用 MCP ゲートウェイは別リポジトリのイメージを使う。タグは `.env` の `GATEWAY_IMAGE_TAG`（vars の `gateway_image_tag`、現在 `0.1.0`）で固定する。 |
+| `pull gateway`（GHCR） | ChatGPT プラグイン用 MCP ゲートウェイは別リポジトリのイメージを使う。タグは `.env` の `GATEWAY_IMAGE_TAG`（vars の `gateway_image_tag`、現在 `0.1.0`）で固定する。VPS に同タグのローカルイメージがあれば `docker image inspect` で確認して pull をスキップする（private GHCR で認証が無いときの事前ロード用）。 |
 | `gateway migrate`（`run --rm --no-deps gateway migrate`） | ゲートウェイのスキーマ作成・更新は `serve` が自動実行しない。`gateway migrate` は冪等なのでデプロイのたびに流す。 |
 | ゲートウェイの必須 `.env` キー 3 つ | `GATEWAY_POSTGRES_PASSWORD` / `GATEWAY_TOKEN_ENCRYPTION_KEY` / `OPENAI_APPS_CHALLENGE_TOKEN`。無ければ `assert` で止める（値は検査しない）。 |
 | `Caddyfile` の `CHANGED:` を検出して caddy 再作成 | rsync の出力（`--out-format=CHANGED:%i:%n`）で `Caddyfile` が変わったかを判定する。`chatgpt.` ブロックの追加でも再作成が走る。 |
